@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import soa.model.Room;
 import soa.repo.RoomRepository;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -17,7 +18,9 @@ public class RoomService {
     RoomRepository RR;
 
     public List<Room> getAllRooms() {
-        return RR.findAll();
+        return RR.findAll().stream()
+                .sorted(Comparator.comparing(Room::getId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
     }
 
     public Optional<Room> getRoomById(Long id) {

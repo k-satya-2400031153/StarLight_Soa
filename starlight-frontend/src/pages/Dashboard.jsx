@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { bookingService } from '../api/services';
+import { bookingService, roomService, adminService } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 import RoomReviewsModal from '../components/RoomReviewsModal';
 
 export default function Dashboard() {
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const isAdmin = user?.role === 'ADMIN';
+
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('active');
@@ -15,13 +17,38 @@ export default function Dashboard() {
   const [reviewRoom, setReviewRoom] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
+  // Admin state (live synced with PostgreSQL & Gateway)
+  const [adminRooms, setAdminRooms] = useState([]);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [adminBookings, setAdminBookings] = useState([]);
+  const [adminMsg, setAdminMsg] = useState('');
+  const [editingRoom, setEditingRoom] = useState(null);
+  const [newRoom, setNewRoom] = useState({
+    name: '',
+    type: 'DELUXE',
+    location: '',
+    description: '',
+    pricePerNight: 20000,
+    maxGuests: 2,
+    amenities: 'WiFi,Ocean View,Breakfast',
+    image: '/images/room-deluxe.jpg',
+    available: true,
+    totalRooms: 5,
+    roomsLeft: 5,
+    rating: 4.8,
+    reviewCount: 0,
+  });
+
   useEffect(() => {
     if (!isAuthenticated) {
       navigate('/');
       return;
     }
     fetchBookings();
-  }, [isAuthenticated]);
+    if (isAdmin) {
+      fetchAdminData();
+    }
+  }, [isAuthenticated, isAdmin]);
 
   const fetchBookings = async () => {
     setLoading(true);
@@ -35,6 +62,71 @@ export default function Dashboard() {
     }
   };
 
+  const fetchAdminData = async () => {
+    try {
+      const [roomsData, usersData, allBkData] = await Promise.all([
+        roomService.getAll(),
+        adminService.getUsers(),
+        adminService.getBookings(),
+      ]);
+      setAdminRooms(Array.isArray(roomsData) ? roomsData : []);
+      setAdminUsers(Array.isArray(usersData) ? usersData : []);
+      setAdminBookings(Array.isArray(allBkData) ? allBkData : []);
+    } catch (err) {
+      setAdminMsg(err.message || 'Unable to load admin data');
+    }
+  };
+
+  const handleCreateRoom = async (e) => {
+    e.preventDefault();
+    setAdminMsg('');
+    try {
+      await adminService.createRoom({
+        ...newRoom,
+        pricePerNight: Number(newRoom.pricePerNight),
+        maxGuests: Number(newRoom.maxGuests),
+        totalRooms: Number(newRoom.totalRooms),
+        roomsLeft: Number(newRoom.roomsLeft),
+        available: Number(newRoom.roomsLeft) > 0,
+      });
+      setAdminMsg('✅ Room added and synced to PostgreSQL & Swagger!');
+      setNewRoom({ ...newRoom, name: '', location: '', description: '' });
+      await fetchAdminData();
+    } catch (err) {
+      setAdminMsg(`❌ ${err.message}`);
+    }
+  };
+
+  const handleSaveRoomEdit = async (e) => {
+    e.preventDefault();
+    if (!editingRoom) return;
+    setAdminMsg('');
+    try {
+      await adminService.updateRoom(editingRoom.id, {
+        ...editingRoom,
+        pricePerNight: Number(editingRoom.pricePerNight),
+        roomsLeft: Number(editingRoom.roomsLeft),
+        available: Number(editingRoom.roomsLeft) > 0,
+      });
+      setAdminMsg(`✅ Room #${editingRoom.id} updated in PostgreSQL!`);
+      setEditingRoom(null);
+      await fetchAdminData();
+    } catch (err) {
+      setAdminMsg(`❌ ${err.message}`);
+    }
+  };
+
+  const handleDeleteRoom = async (id) => {
+    setAdminMsg('');
+    try {
+      await adminService.deleteRoom(id);
+      setAdminMsg(`✅ Room #${id} deleted from PostgreSQL!`);
+      await fetchAdminData();
+    } catch (err) {
+      setAdminMsg(`❌ ${err.message}`);
+    }
+  };
+
   const handleCancel = async (bookingId) => {
     setCancelling(true);
     try {
@@ -43,6 +135,7 @@ export default function Dashboard() {
         prev.map(b => b.id === bookingId ? { ...b, status: 'CANCELLED' } : b)
       );
       setCancelModal(null);
+      if (isAdmin) fetchAdminData();
     } catch (err) {
       console.error('Failed to cancel booking:', err);
     } finally {
@@ -98,7 +191,9 @@ export default function Dashboard() {
               >
                 Welcome back, <span className="text-gradient-gold">{user?.username}</span>
               </h1>
-              <p className="text-white/40 text-sm">{user?.email}</p>
+              <p className="text-white/40 text-sm">
+                {user?.email} · Role: <span className="text-gold-300 font-semibold">{user?.role}</span>
+              </p>
             </div>
           </div>
         </div>
@@ -122,7 +217,7 @@ export default function Dashboard() {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-2 mb-8">
+        <div className="flex flex-wrap gap-2 mb-8">
           <button
             onClick={() => setActiveTab('active')}
             className={`px-6 py-3 rounded-xl text-sm font-semibold transition-all duration-300 ${
@@ -161,147 +256,346 @@ export default function Dashboard() {
               </span>
             )}
           </button>
+          {isAdmin && (
+            <button
+              onClick={() => { setActiveTab('admin'); fetchAdminData(); }}
+              className={`px-6 py-3 rounded-xl text-sm font-semibold transition-all duration-300 ${
+                activeTab === 'admin'
+                  ? 'bg-gradient-gold text-navy-950 shadow-gold'
+                  : 'glass text-gold-300 hover:text-white border border-gold-400/30'
+              }`}
+            >
+              Admin Console ({adminRooms.length} Rooms)
+            </button>
+          )}
         </div>
 
-        {/* Bookings List */}
-        {loading ? (
-          <div className="space-y-4">
-            {[...Array(3)].map((_, i) => (
-              <div key={i} className="glass-dark rounded-2xl p-6 animate-pulse">
-                <div className="flex gap-4">
-                  <div className="w-28 h-20 rounded-lg bg-navy-700/50" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-4 bg-navy-700/50 rounded w-1/4" />
-                    <div className="h-5 bg-navy-700/50 rounded w-1/2" />
-                    <div className="h-3 bg-navy-700/50 rounded w-1/3" />
+        {/* ADMIN CONSOLE TAB */}
+        {activeTab === 'admin' && isAdmin ? (
+          <div className="space-y-8">
+            {adminMsg && (
+              <div className="p-3 rounded-xl bg-white/5 border border-gold-400/30 text-sm text-white">
+                {adminMsg}
+              </div>
+            )}
+
+            {/* Add New Room Form */}
+            <form onSubmit={handleCreateRoom} className="glass-dark rounded-2xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-white">Add New Property (Syncs to DB, Website &amp; Swagger)</h2>
+                <button type="button" onClick={fetchAdminData} className="text-xs text-gold-400 hover:underline">
+                  Refresh Live DB
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  required
+                  placeholder="Room Name"
+                  value={newRoom.name}
+                  onChange={(e) => setNewRoom({ ...newRoom, name: e.target.value })}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+                <select
+                  value={newRoom.type}
+                  onChange={(e) => setNewRoom({ ...newRoom, type: e.target.value })}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                >
+                  <option value="DELUXE" className="bg-navy-900">DELUXE</option>
+                  <option value="SUITE" className="bg-navy-900">SUITE</option>
+                  <option value="VILLA" className="bg-navy-900">VILLA</option>
+                  <option value="PENTHOUSE" className="bg-navy-900">PENTHOUSE</option>
+                </select>
+                <input
+                  required
+                  placeholder="Location (e.g. Goa)"
+                  value={newRoom.location}
+                  onChange={(e) => setNewRoom({ ...newRoom, location: e.target.value })}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+                <input
+                  type="number"
+                  required
+                  placeholder="Price / night"
+                  value={newRoom.pricePerNight}
+                  onChange={(e) => setNewRoom({ ...newRoom, pricePerNight: e.target.value })}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+                <input
+                  type="number"
+                  required
+                  placeholder="Rooms Left"
+                  value={newRoom.roomsLeft}
+                  onChange={(e) => setNewRoom({ ...newRoom, roomsLeft: e.target.value })}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+                <input
+                  placeholder="Image URL"
+                  value={newRoom.image}
+                  onChange={(e) => setNewRoom({ ...newRoom, image: e.target.value })}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+              </div>
+              <input
+                placeholder="Description"
+                value={newRoom.description}
+                onChange={(e) => setNewRoom({ ...newRoom, description: e.target.value })}
+                className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+              />
+              <button type="submit" className="btn-gold !py-2.5 !px-6 text-sm">
+                Create Room in DB
+              </button>
+            </form>
+
+            {/* Manage Rooms */}
+            <div className="glass-dark rounded-2xl p-6 space-y-4">
+              <h2 className="text-lg font-bold text-white">Live Room Inventory ({adminRooms.length})</h2>
+              <div className="space-y-3">
+                {adminRooms.map((r) => (
+                  <div key={r.id} className="p-4 rounded-xl bg-white/5 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-white font-semibold">
+                        #{r.id} · {r.name} <span className="text-xs text-gold-400">({r.type} · {r.location})</span>
+                      </p>
+                      <p className="text-xs text-white/50">
+                        {formatPrice(r.pricePerNight)}/night · Left: {r.roomsLeft} · Rating: {r.rating} ({r.reviewCount})
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setEditingRoom({ ...r })}
+                        className="px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs hover:bg-white/20"
+                      >
+                        Edit (PUT)
+                      </button>
+                      <button
+                        onClick={() => handleDeleteRoom(r.id)}
+                        className="px-3 py-1.5 rounded-lg bg-red-500/15 text-red-400 text-xs hover:bg-red-500/25"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
+                ))}
+              </div>
+            </div>
+
+            {/* All Bookings & Users Summary */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="glass-dark rounded-2xl p-6 space-y-3">
+                <h3 className="text-base font-bold text-white">All Bookings ({adminBookings.length})</h3>
+                <div className="max-h-64 overflow-y-auto space-y-2 text-xs">
+                  {adminBookings.map((b) => (
+                    <div key={b.id} className="p-2.5 rounded-lg bg-white/5 flex justify-between items-center">
+                      <div>
+                        <span className="text-white font-medium">{b.userId}</span> · {b.roomName}
+                        <p className="text-white/40">{b.bookingId} · {b.status}</p>
+                      </div>
+                      <span className="text-gold-400 font-semibold">{formatPrice(b.totalPrice)}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
-        ) : displayBookings.length === 0 ? (
-          <div className="text-center py-20">
-            <h3 className="text-xl text-white font-semibold mb-2" style={{ fontFamily: 'var(--font-heading)' }}>
-              {activeTab === 'active' ? 'No Active Reservations' : 'No Past Reservations'}
-            </h3>
-            <p className="text-white/40 text-sm mb-6">
-              {activeTab === 'active'
-                ? 'Start exploring our luxury properties and book your dream stay!'
-                : 'Your past reservations will appear here.'}
-            </p>
-            {activeTab === 'active' && (
-              <button onClick={() => navigate('/search')} className="btn-gold">
-                Explore Properties
-              </button>
-            )}
+
+              <div className="glass-dark rounded-2xl p-6 space-y-3">
+                <h3 className="text-base font-bold text-white">Registered Users ({adminUsers.length})</h3>
+                <div className="max-h-64 overflow-y-auto space-y-2 text-xs">
+                  {adminUsers.map((u) => (
+                    <div key={u.id} className="p-2.5 rounded-lg bg-white/5 flex justify-between items-center">
+                      <div>
+                        <span className="text-white font-medium">{u.username}</span>
+                        <p className="text-white/40">{u.email}</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-gold-400/20 text-gold-300 font-mono">{u.role}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         ) : (
-          <div className="space-y-4">
-            {displayBookings.map((booking, index) => (
-              <div
-                key={booking.id}
-                className="glass-dark rounded-2xl overflow-hidden hover:bg-white/[0.03] transition-all duration-300 animate-fade-in-up"
-                style={{ animationDelay: `${index * 0.08}s`, opacity: 0 }}
-              >
-                <div className="flex flex-col sm:flex-row">
-                  <div className="sm:w-44 h-40 sm:h-auto relative overflow-hidden">
-                    <img
-                      src={booking.image || '/images/room-deluxe.jpg'}
-                      alt={booking.roomName}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-r from-transparent to-navy-950/50 hidden sm:block" />
+          /* USER BOOKINGS LIST */
+          loading ? (
+            <div className="space-y-4">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="glass-dark rounded-2xl p-6 animate-pulse">
+                  <div className="flex gap-4">
+                    <div className="w-28 h-20 rounded-lg bg-navy-700/50" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-4 bg-navy-700/50 rounded w-1/4" />
+                      <div className="h-5 bg-navy-700/50 rounded w-1/2" />
+                      <div className="h-3 bg-navy-700/50 rounded w-1/3" />
+                    </div>
                   </div>
+                </div>
+              ))}
+            </div>
+          ) : displayBookings.length === 0 ? (
+            <div className="text-center py-20">
+              <h3 className="text-xl text-white font-semibold mb-2" style={{ fontFamily: 'var(--font-heading)' }}>
+                {activeTab === 'active' ? 'No Active Reservations' : 'No Past Reservations'}
+              </h3>
+              <p className="text-white/40 text-sm mb-6">
+                {activeTab === 'active'
+                  ? 'Start exploring our luxury properties and book your dream stay!'
+                  : 'Your past reservations will appear here.'}
+              </p>
+              {activeTab === 'active' && (
+                <button onClick={() => navigate('/search')} className="btn-gold">
+                  Explore Properties
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {displayBookings.map((booking, index) => (
+                <div
+                  key={booking.id}
+                  className="glass-dark rounded-2xl overflow-hidden hover:bg-white/[0.03] transition-all duration-300 animate-fade-in-up"
+                  style={{ animationDelay: `${index * 0.08}s`, opacity: 0 }}
+                >
+                  <div className="flex flex-col sm:flex-row">
+                    <div className="sm:w-44 h-40 sm:h-auto relative overflow-hidden">
+                      <img
+                        src={booking.image || '/images/room-deluxe.jpg'}
+                        alt={booking.roomName}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-r from-transparent to-navy-950/50 hidden sm:block" />
+                    </div>
 
-                  <div className="flex-1 p-5 sm:p-6">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 flex-wrap mb-1">
-                          <span className="text-gold-400 text-xs font-semibold uppercase tracking-wider">
-                            {booking.roomType}
-                          </span>
-                          <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${getStatusBadge(booking.status)}`}>
-                            {booking.status}
-                          </span>
-                          {booking.promoCode && (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-gold-400/15 text-gold-300 border border-gold-400/30 font-mono">
-                              {booking.promoCode} (-{formatPrice(booking.discountAmount)})
+                    <div className="flex-1 p-5 sm:p-6">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-3 flex-wrap mb-1">
+                            <span className="text-gold-400 text-xs font-semibold uppercase tracking-wider">
+                              {booking.roomType}
                             </span>
-                          )}
-                        </div>
-                        <h3
-                          className="text-lg font-semibold text-white mb-2"
-                          style={{ fontFamily: 'var(--font-heading)' }}
-                        >
-                          {booking.roomName}
-                        </h3>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-                          <div>
-                            <p className="text-white/30 text-xs mb-0.5">Booking ID</p>
-                            <p className="text-white/70 font-medium font-mono text-xs">{booking.bookingId || booking.id}</p>
+                            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${getStatusBadge(booking.status)}`}>
+                              {booking.status}
+                            </span>
+                            {booking.promoCode && (
+                              <span className="px-2 py-0.5 rounded-full text-[11px] bg-gold-400/15 text-gold-300 border border-gold-400/30 font-mono">
+                                {booking.promoCode} (-{formatPrice(booking.discountAmount)})
+                              </span>
+                            )}
                           </div>
-                          <div>
-                            <p className="text-white/30 text-xs mb-0.5">Check-in</p>
-                            <p className="text-white/70 font-medium">{formatDate(booking.checkIn)}</p>
-                          </div>
-                          <div>
-                            <p className="text-white/30 text-xs mb-0.5">Check-out</p>
-                            <p className="text-white/70 font-medium">{formatDate(booking.checkOut)}</p>
-                          </div>
-                          <div>
-                            <p className="text-white/30 text-xs mb-0.5">Guests</p>
-                            <p className="text-white/70 font-medium">{booking.guests}</p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="sm:text-right flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/5 sm:ml-4">
-                        <div>
-                          <p className="text-white/30 text-xs mb-0.5">Total</p>
-                          <p className="text-gold-400 font-bold text-lg" style={{ fontFamily: 'var(--font-heading)' }}>
-                            {formatPrice(booking.totalPrice)}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2 justify-end">
-                          <button
-                            onClick={() => setReceiptModal(booking)}
-                            className="px-3 py-1.5 rounded-lg bg-white/5 text-white/80 text-xs font-medium hover:bg-white/10 border border-white/10 transition-all"
+                          <h3
+                            className="text-lg font-semibold text-white mb-2"
+                            style={{ fontFamily: 'var(--font-heading)' }}
                           >
-                            Receipt
-                          </button>
-                          {booking.status !== 'CANCELLED' && booking.roomId && (
+                            {booking.roomName}
+                          </h3>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                            <div>
+                              <p className="text-white/30 text-xs mb-0.5">Booking ID</p>
+                              <p className="text-white/70 font-medium font-mono text-xs">{booking.bookingId || booking.id}</p>
+                            </div>
+                            <div>
+                              <p className="text-white/30 text-xs mb-0.5">Check-in</p>
+                              <p className="text-white/70 font-medium">{formatDate(booking.checkIn)}</p>
+                            </div>
+                            <div>
+                              <p className="text-white/30 text-xs mb-0.5">Check-out</p>
+                              <p className="text-white/70 font-medium">{formatDate(booking.checkOut)}</p>
+                            </div>
+                            <div>
+                              <p className="text-white/30 text-xs mb-0.5">Guests</p>
+                              <p className="text-white/70 font-medium">{booking.guests}</p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="sm:text-right flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/5 sm:ml-4">
+                          <div>
+                            <p className="text-white/30 text-xs mb-0.5">Total</p>
+                            <p className="text-gold-400 font-bold text-lg" style={{ fontFamily: 'var(--font-heading)' }}>
+                              {formatPrice(booking.totalPrice)}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 justify-end">
                             <button
-                              onClick={() => setReviewRoom({
-                                id: booking.roomId,
-                                name: booking.roomName,
-                                location: booking.location,
-                                rating: 4.8,
-                              })}
-                              className="px-3 py-1.5 rounded-lg bg-gold-400/10 text-gold-300 text-xs font-medium hover:bg-gold-400/20 border border-gold-400/30 transition-all"
+                              onClick={() => setReceiptModal(booking)}
+                              className="px-3 py-1.5 rounded-lg bg-white/5 text-white/80 text-xs font-medium hover:bg-white/10 border border-white/10 transition-all"
                             >
-                              Write Review
+                              Receipt
                             </button>
-                          )}
-                          {booking.status === 'CONFIRMED' && (
-                            <button
-                              onClick={() => setCancelModal(booking)}
-                              className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 text-xs font-medium hover:bg-red-500/20 border border-red-500/20 transition-all"
-                            >
-                              Cancel
-                            </button>
-                          )}
+                            {booking.status !== 'CANCELLED' && booking.roomId && (
+                              <button
+                                onClick={() => setReviewRoom({
+                                  id: booking.roomId,
+                                  name: booking.roomName,
+                                  location: booking.location,
+                                  rating: 4.8,
+                                })}
+                                className="px-3 py-1.5 rounded-lg bg-gold-400/10 text-gold-300 text-xs font-medium hover:bg-gold-400/20 border border-gold-400/30 transition-all"
+                              >
+                                Write Review
+                              </button>
+                            )}
+                            {booking.status === 'CONFIRMED' && (
+                              <button
+                                onClick={() => setCancelModal(booking)}
+                                className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 text-xs font-medium hover:bg-red-500/20 border border-red-500/20 transition-all"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         )}
       </div>
+
+      {/* Edit Room Modal (Admin PUT) */}
+      {editingRoom && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" onClick={() => setEditingRoom(null)}>
+          <div className="absolute inset-0 bg-navy-950/80 backdrop-blur-sm" />
+          <form
+            onSubmit={handleSaveRoomEdit}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md glass-dark rounded-3xl p-6 space-y-4"
+          >
+            <h3 className="text-lg font-bold text-white">Edit Room #{editingRoom.id}</h3>
+            <input
+              value={editingRoom.name}
+              onChange={(e) => setEditingRoom({ ...editingRoom, name: e.target.value })}
+              className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs text-white/50">Price / night</label>
+                <input
+                  type="number"
+                  value={editingRoom.pricePerNight}
+                  onChange={(e) => setEditingRoom({ ...editingRoom, pricePerNight: e.target.value })}
+                  className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-white/50">Rooms Left</label>
+                <input
+                  type="number"
+                  value={editingRoom.roomsLeft}
+                  onChange={(e) => setEditingRoom({ ...editingRoom, roomsLeft: e.target.value })}
+                  className="w-full px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button type="submit" className="btn-gold flex-1 !py-2.5 text-sm">Save Update</button>
+              <button type="button" onClick={() => setEditingRoom(null)} className="flex-1 py-2.5 rounded-xl glass text-white text-sm">Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Receipt / Invoice Modal */}
       {receiptModal && (
@@ -361,16 +655,10 @@ export default function Dashboard() {
               </div>
 
               <div className="flex gap-3">
-                <button
-                  onClick={() => window.print()}
-                  className="btn-gold flex-1 !py-2.5 text-sm"
-                >
+                <button onClick={() => window.print()} className="btn-gold flex-1 !py-2.5 text-sm">
                   Print / Save PDF
                 </button>
-                <button
-                  onClick={() => setReceiptModal(null)}
-                  className="flex-1 py-2.5 rounded-xl glass text-white text-sm font-medium hover:bg-white/10"
-                >
+                <button onClick={() => setReceiptModal(null)} className="flex-1 py-2.5 rounded-xl glass text-white text-sm font-medium hover:bg-white/10">
                   Close
                 </button>
               </div>
@@ -421,7 +709,6 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Guest Review Modal from Dashboard */}
       <RoomReviewsModal
         isOpen={!!reviewRoom}
         onClose={() => setReviewRoom(null)}

@@ -29,6 +29,12 @@ export const ENDPOINTS = {
   BOOKINGS_USER:   '/api/bookings/user',
   BOOKINGS_UPDATE: '/api/bookings',
   BOOKINGS_CANCEL: '/api/bookings',
+
+  // Admin RBAC Routes (Gateway -> Microservices)
+  ADMIN_USERS:     '/api/admin/users',
+  ADMIN_BOOKINGS:  '/api/admin/bookings',
+  ADMIN_ROOMS:     '/api/admin/rooms',
+  ADMIN_STATUS:    '/api/admin/system-status',
 };
 
 export const getAuthToken = () => localStorage.getItem('starlight_token');

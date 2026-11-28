@@ -302,3 +302,56 @@ export const bookingService = {
     );
   },
 };
+
+/* =====================================================
+   ADMIN SERVICE (RBAC: ADMIN role required)
+   ===================================================== */
+export const adminService = {
+  getUsers: async () => {
+    const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_USERS}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw apiError(data.message || 'Failed to fetch users');
+    return data;
+  },
+  getBookings: async () => {
+    const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_BOOKINGS}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw apiError(data.message || 'Failed to fetch bookings');
+    return data;
+  },
+  getSystemStatus: async () => {
+    const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_STATUS}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw apiError(data.message || 'Failed to fetch status');
+    return data;
+  },
+  createRoom: async (room) => {
+    const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_ROOMS}`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(room),
+    });
+    const data = await res.json();
+    if (!res.ok) throw apiError(data.message || 'Failed to create room');
+    return data;
+  },
+  updateRoom: async (id, room) => {
+    const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_ROOMS}/${id}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(room),
+    });
+    const data = await res.json();
+    if (!res.ok) throw apiError(data.message || 'Failed to update room');
+    return data;
+  },
+  deleteRoom: async (id) => {
+    const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_ROOMS}/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const data = await res.json();
+    if (!res.ok) throw apiError(data.message || 'Failed to delete room');
+    return data;
+  },
+};
