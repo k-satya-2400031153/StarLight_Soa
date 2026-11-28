@@ -1,6 +1,7 @@
 package soa.controller;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import soa.model.Booking;
 import soa.service.BookingService;
@@ -32,6 +33,14 @@ public class BookingController {
     @GetMapping("/admin/all")
     public List<Booking> getAllBookings() {
         return BS.getAllBookings();
+    }
+
+    // PUT /api/bookings/{id} — update an existing booking
+    @PutMapping("/{id}")
+    public ResponseEntity<Booking> updateBooking(@PathVariable Long id, @RequestBody Booking booking) {
+        return BS.updateBooking(id, booking)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
     }
 
     // DELETE /api/bookings/{id} — cancel a booking

@@ -88,6 +88,12 @@ public class GatewayController {
         return GS.invokeGet("BOOKING-SERVICE", "api/bookings/user/" + userId);
     }
 
+    // PUT /api/bookings/{id} → BOOKING-SERVICE /api/bookings/{id}
+    @PutMapping("/api/bookings/{id}")
+    public ResponseEntity<String> updateBooking(@PathVariable Long id, @RequestBody Map<String, Object> data) {
+        return GS.invokePut("BOOKING-SERVICE", "api/bookings/" + id, data);
+    }
+
     // DELETE /api/bookings/{id} → BOOKING-SERVICE /api/bookings/{id}
     @DeleteMapping("/api/bookings/{id}")
     public ResponseEntity<String> cancelBooking(@PathVariable Long id) {
@@ -112,6 +118,12 @@ public class GatewayController {
     @PostMapping("/api/admin/rooms")
     public ResponseEntity<String> createRoom(@RequestBody Map<String, Object> data) {
         return GS.invokePost("ROOM-SERVICE", "api/rooms", data);
+    }
+
+    // PUT /api/admin/rooms/{id} → ROOM-SERVICE /api/rooms/{id} (Admin only)
+    @PutMapping("/api/admin/rooms/{id}")
+    public ResponseEntity<String> updateRoom(@PathVariable Long id, @RequestBody Map<String, Object> data) {
+        return GS.invokePut("ROOM-SERVICE", "api/rooms/" + id, data);
     }
 
     // DELETE /api/admin/rooms/{id} → ROOM-SERVICE /api/rooms/{id} (Admin only)

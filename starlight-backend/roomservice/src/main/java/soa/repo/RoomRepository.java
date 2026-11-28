@@ -14,8 +14,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     List<Room> findByAvailable(boolean available);
 
     @Query("SELECT r FROM Room r WHERE " +
-           "(:location IS NULL OR LOWER(r.location) LIKE LOWER(CONCAT('%', :location, '%'))) AND " +
-           "(:type IS NULL OR LOWER(r.type) LIKE LOWER(CONCAT('%', :type, '%'))) AND " +
+           "(CAST(:location AS string) IS NULL OR LOWER(r.location) LIKE LOWER(CONCAT('%', CAST(:location AS string), '%'))) AND " +
+           "(CAST(:type AS string) IS NULL OR LOWER(r.type) LIKE LOWER(CONCAT('%', CAST(:type AS string), '%'))) AND " +
            "(:minPrice IS NULL OR r.pricePerNight >= :minPrice) AND " +
            "(:maxPrice IS NULL OR r.pricePerNight <= :maxPrice) AND " +
            "(:guests IS NULL OR r.maxGuests >= :guests)")

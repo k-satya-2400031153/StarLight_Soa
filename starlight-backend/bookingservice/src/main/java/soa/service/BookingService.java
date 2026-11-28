@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import soa.model.Booking;
 import soa.repo.BookingRepository;
@@ -22,6 +23,7 @@ public class BookingService {
     @Autowired(required = false)
     DiscoveryClient discoveryClient;
 
+    @Transactional
     public Booking createBooking(Booking booking) {
         if (booking.getBookingId() == null || booking.getBookingId().isEmpty()) {
             booking.setBookingId("BK-" + System.currentTimeMillis());
@@ -46,6 +48,15 @@ public class BookingService {
                         if (booking.getRoomName() == null || booking.getRoomName().isEmpty()) {
                             booking.setRoomName((String) roomData.get("name"));
                         }
+                        if ((booking.getRoomType() == null || booking.getRoomType().isEmpty()) && roomData.get("type") != null) {
+                            booking.setRoomType((String) roomData.get("type"));
+                        }
+                        if ((booking.getLocation() == null || booking.getLocation().isEmpty()) && roomData.get("location") != null) {
+                            booking.setLocation((String) roomData.get("location"));
+                        }
+                        if ((booking.getImage() == null || booking.getImage().isEmpty()) && roomData.get("image") != null) {
+                            booking.setImage((String) roomData.get("image"));
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -64,6 +75,21 @@ public class BookingService {
         return BR.findByUserIdOrderByCreatedAtDesc(userId);
     }
 
+    @Transactional
+    public Optional<Booking> updateBooking(Long id, Booking updatedBooking) {
+        return BR.findById(id).map(existing -> {
+            if (updatedBooking.getCheckIn() != null) existing.setCheckIn(updatedBooking.getCheckIn());
+            if (updatedBooking.getCheckOut() != null) existing.setCheckOut(updatedBooking.getCheckOut());
+            if (updatedBooking.getGuests() > 0) existing.setGuests(updatedBooking.getGuests());
+            if (updatedBooking.getTotalPrice() > 0) existing.setTotalPrice(updatedBooking.getTotalPrice());
+            if (updatedBooking.getStatus() != null && !updatedBooking.getStatus().isEmpty()) {
+                existing.setStatus(updatedBooking.getStatus());
+            }
+            return BR.save(existing);
+        });
+    }
+
+    @Transactional
     public Map<String, Object> cancelBooking(Long id) {
         Map<String, Object> response = new HashMap<>();
         Optional<Booking> booking = BR.findById(id);

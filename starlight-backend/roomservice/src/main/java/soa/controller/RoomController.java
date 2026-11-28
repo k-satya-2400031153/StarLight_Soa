@@ -47,6 +47,14 @@ public class RoomController {
         return ResponseEntity.status(201).body(created);
     }
 
+    // PUT /api/rooms/{id} — update an existing room (admin)
+    @PutMapping("/{id}")
+    public ResponseEntity<Room> updateRoom(@PathVariable Long id, @RequestBody Room room) {
+        return RS.updateRoom(id, room)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
     // DELETE /api/rooms/{id} — delete a room (admin)
     @DeleteMapping("/{id}")
     public ResponseEntity<java.util.Map<String, Object>> deleteRoom(@PathVariable Long id) {

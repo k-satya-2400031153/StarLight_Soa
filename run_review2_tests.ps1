@@ -16,7 +16,7 @@ $services = @("userservice", "roomservice", "bookingservice", "gateway")
 $totalPassed = 0
 $results = @{}
 
-Write-Host ">>> PHASE 1: EXECUTING MAVEN UNIT & INTEGRATION TESTS (48 TESTS)" -ForegroundColor Magenta
+Write-Host ">>> PHASE 1: EXECUTING MAVEN UNIT & INTEGRATION TESTS (56 TESTS)" -ForegroundColor Magenta
 Write-Host "----------------------------------------------------------------------"
 
 foreach ($svc in $services) {
@@ -26,10 +26,12 @@ foreach ($svc in $services) {
     $output = Invoke-Expression $mvnCmd 2>&1 | Out-String
 
     if ($output -match "BUILD SUCCESS") {
-        if ($output -match "Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)") {
-            $runs = $Matches[1]
-            $fails = $Matches[2]
-            $errors = $Matches[3]
+        $allMatches = [regex]::Matches($output, "Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)")
+        if ($allMatches.Count -gt 0) {
+            $last = $allMatches[$allMatches.Count - 1]
+            $runs = $last.Groups[1].Value
+            $fails = $last.Groups[2].Value
+            $errors = $last.Groups[3].Value
             Write-Host "SUCCESS (Tests: $runs, Failures: $fails, Errors: $errors)" -ForegroundColor Green
             $totalPassed += [int]$runs
             $results[$svc] = "PASSED ($runs tests)"
@@ -59,7 +61,7 @@ Write-Host "--------------------------------------------------------------------
 $gatewayUrl = "http://localhost:8765"
 
 try {
-    $gwTest = Invoke-WebRequest -Uri "$gatewayUrl/api/rooms" -TimeoutSec 3 -ErrorAction Stop
+    $gwTest = Invoke-WebRequest -Uri "$gatewayUrl/api/rooms" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
     $isLive = $true
 } catch {
     $isLive = $false

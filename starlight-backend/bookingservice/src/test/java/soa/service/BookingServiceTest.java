@@ -92,6 +92,36 @@ public class BookingServiceTest {
     }
 
     @Test
+    @DisplayName("[Positive] Update existing booking persists updated guests and status")
+    void testUpdateBookingSuccess_Positive() {
+        Booking updates = new Booking();
+        updates.setGuests(4);
+        updates.setTotalPrice(74000);
+        updates.setStatus("COMPLETED");
+        when(bookingRepository.findById(10L)).thenReturn(Optional.of(sampleBooking));
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Optional<Booking> result = bookingService.updateBooking(10L, updates);
+
+        assertTrue(result.isPresent());
+        assertEquals(4, result.get().getGuests());
+        assertEquals(74000, result.get().getTotalPrice());
+        assertEquals("COMPLETED", result.get().getStatus());
+        verify(bookingRepository, times(1)).save(sampleBooking);
+    }
+
+    @Test
+    @DisplayName("[Negative] Update non-existent booking returns empty Optional")
+    void testUpdateBookingNotFound_Negative() {
+        when(bookingRepository.findById(999L)).thenReturn(Optional.empty());
+
+        Optional<Booking> result = bookingService.updateBooking(999L, new Booking());
+
+        assertFalse(result.isPresent());
+        verify(bookingRepository, never()).save(any(Booking.class));
+    }
+
+    @Test
     @DisplayName("[Negative] Cancel non-existent booking returns error status")
     void testCancelBookingNotFound_Negative() {
         when(bookingRepository.findById(999L)).thenReturn(Optional.empty());

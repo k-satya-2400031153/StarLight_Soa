@@ -98,6 +98,28 @@ public class RoomControllerTest {
     }
 
     @Test
+    @DisplayName("[Positive] Update existing room returns 200 OK")
+    void testUpdateRoomSuccess_Positive() {
+        when(roomService.updateRoom(eq(2L), any(Room.class))).thenReturn(Optional.of(sampleRoom));
+
+        ResponseEntity<Room> response = roomController.updateRoom(2L, sampleRoom);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Tropical Garden Villa", response.getBody().getName());
+    }
+
+    @Test
+    @DisplayName("[Negative] Update non-existing room returns 404 Not Found")
+    void testUpdateRoomNotFound_Negative() {
+        when(roomService.updateRoom(eq(99L), any(Room.class))).thenReturn(Optional.empty());
+
+        ResponseEntity<Room> response = roomController.updateRoom(99L, sampleRoom);
+
+        assertEquals(404, response.getStatusCode().value());
+    }
+
+    @Test
     @DisplayName("[Positive] Delete existing room returns 200 OK")
     void testDeleteRoomSuccess_Positive() {
         when(roomService.deleteRoom(2L)).thenReturn(true);

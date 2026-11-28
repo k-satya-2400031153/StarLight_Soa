@@ -100,6 +100,36 @@ public class RoomServiceTest {
     }
 
     @Test
+    @DisplayName("[Positive] Update existing room persists changes")
+    void testUpdateRoomExisting_Positive() {
+        Room updates = new Room();
+        updates.setPricePerNight(22000);
+        updates.setAvailable(false);
+        updates.setRoomsLeft(2);
+        when(roomRepository.findById(1L)).thenReturn(Optional.of(sampleRoom));
+        when(roomRepository.save(any(Room.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Optional<Room> updated = roomService.updateRoom(1L, updates);
+
+        assertTrue(updated.isPresent());
+        assertEquals(22000, updated.get().getPricePerNight());
+        assertFalse(updated.get().isAvailable());
+        assertEquals(2, updated.get().getRoomsLeft());
+        verify(roomRepository, times(1)).save(sampleRoom);
+    }
+
+    @Test
+    @DisplayName("[Negative] Update non-existent room returns empty Optional")
+    void testUpdateRoomNotFound_Negative() {
+        when(roomRepository.findById(999L)).thenReturn(Optional.empty());
+
+        Optional<Room> updated = roomService.updateRoom(999L, new Room());
+
+        assertFalse(updated.isPresent());
+        verify(roomRepository, never()).save(any(Room.class));
+    }
+
+    @Test
     @DisplayName("[Positive] Delete room by existing ID returns true")
     void testDeleteRoomExisting_Positive() {
         when(roomRepository.existsById(1L)).thenReturn(true);
