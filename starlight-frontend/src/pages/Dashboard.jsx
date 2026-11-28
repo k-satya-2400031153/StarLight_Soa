@@ -357,7 +357,7 @@ export default function Dashboard() {
                         #{r.id} · {r.name} <span className="text-xs text-gold-400">({r.type} · {r.location})</span>
                       </p>
                       <p className="text-xs text-white/50">
-                        {formatPrice(r.pricePerNight)}/night · Left: {r.roomsLeft} · Rating: {r.rating} ({r.reviewCount})
+                        {formatPrice(r.pricePerNight)}/night · Left: {r.roomsLeft >= 100000 ? 'Unlimited' : r.roomsLeft} · Rating: {r.rating} ({r.reviewCount})
                       </p>
                     </div>
                     <div className="flex gap-2">

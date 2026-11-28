@@ -1,5 +1,6 @@
 package soa.model;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -17,8 +18,11 @@ public class Booking {
     private String roomName;
     private String roomType;
     private String location;
+    @JsonAlias({"username", "user"})
     private String userId;
+    @JsonAlias({"checkInDate", "check_in"})
     private LocalDate checkIn;
+    @JsonAlias({"checkOutDate", "check_out"})
     private LocalDate checkOut;
     private int guests;
     private int totalPrice;

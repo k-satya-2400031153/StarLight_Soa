@@ -44,8 +44,17 @@ public class BookingService {
 
     @Transactional
     public Booking createBooking(Booking booking) {
-        if (booking.getCheckIn() != null && booking.getCheckOut() != null
-                && booking.getCheckOut().isBefore(booking.getCheckIn())) {
+        // Easy-booking defaults: only roomId + username are really required
+        if (booking.getCheckIn() == null) {
+            booking.setCheckIn(java.time.LocalDate.now().plusDays(1));
+        }
+        if (booking.getCheckOut() == null) {
+            booking.setCheckOut(booking.getCheckIn().plusDays(1));
+        }
+        if (booking.getGuests() <= 0) {
+            booking.setGuests(1);
+        }
+        if (booking.getCheckOut().isBefore(booking.getCheckIn())) {
             throw new IllegalArgumentException("Check-out date must be after check-in date");
         }
         if (booking.getBookingId() == null || booking.getBookingId().isEmpty()) {
@@ -87,6 +96,14 @@ public class BookingService {
                     }
                     if ((booking.getImage() == null || booking.getImage().isEmpty()) && roomData.get("image") != null) {
                         booking.setImage((String) roomData.get("image"));
+                    }
+
+                    // Auto-calculate price from room rate x nights when client did not send one
+                    if (booking.getTotalPrice() <= 0 && roomData.get("pricePerNight") instanceof Number rate) {
+                        long nights = Math.max(1,
+                                java.time.temporal.ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()));
+                        booking.setTotalPrice((int) (rate.longValue() * nights));
+                        applyPromoDiscount(booking);
                     }
 
                     // Decrement room inventory atomically in ROOM-SERVICE

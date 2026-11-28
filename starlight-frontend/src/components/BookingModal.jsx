@@ -167,7 +167,7 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
                   </p>
                   <h4 className="text-white font-medium truncate">{room.name}</h4>
                   <p className="text-white/40 text-sm mt-1">
-                    {room.location} · {room.roomsLeft} left
+                    {room.location} · {room.roomsLeft >= 100000 ? 'Unlimited availability' : `${room.roomsLeft} left`}
                   </p>
                 </div>
                 <div className="text-right">

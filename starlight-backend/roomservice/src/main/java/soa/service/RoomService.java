@@ -14,6 +14,10 @@ import java.util.Optional;
 @Service
 public class RoomService {
 
+    /** Stock value treated as "unlimited": bookings never reduce it. */
+    public static final int UNLIMITED_STOCK = 999999;
+    public static final int UNLIMITED_THRESHOLD = 100000;
+
     @Autowired
     RoomRepository RR;
 
@@ -40,6 +44,11 @@ public class RoomService {
     @Transactional
     public Room createRoom(Room room) {
         room.setId(null);
+        if (room.getTotalRooms() <= 0) {
+            room.setTotalRooms(UNLIMITED_STOCK);
+            room.setRoomsLeft(UNLIMITED_STOCK);
+            room.setAvailable(true);
+        }
         return RR.save(room);
     }
 
@@ -67,6 +76,12 @@ public class RoomService {
     public Room adjustInventory(Long id, int delta) {
         Room room = RR.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Room not found with ID " + id));
+        if (room.getTotalRooms() >= UNLIMITED_THRESHOLD) {
+            // Unlimited room: never decrement, never sell out
+            room.setRoomsLeft(room.getTotalRooms());
+            room.setAvailable(true);
+            return RR.save(room);
+        }
         int nextRoomsLeft = room.getRoomsLeft() + delta;
         if (nextRoomsLeft < 0) {
             throw new IllegalArgumentException("Room is sold out (no rooms left for ID " + id + ")");
