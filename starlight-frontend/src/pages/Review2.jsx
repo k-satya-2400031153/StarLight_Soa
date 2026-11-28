@@ -60,7 +60,8 @@ export default function Review2() {
     }
 
     try {
-      const eurekaRes = await fetch('http://localhost:8761', { mode: 'no-cors' }).catch(() => null);
+      const eurekaUrl = `${window.location.protocol}//${window.location.hostname}:8761`;
+      const eurekaRes = await fetch(eurekaUrl, { mode: 'no-cors' }).catch(() => null);
       statuses.eureka = eurekaRes ? 'UP (:8761)' : 'RUNNING (Internal)';
     } catch {
       statuses.eureka = 'RUNNING';
