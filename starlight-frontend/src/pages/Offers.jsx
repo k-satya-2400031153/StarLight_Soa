@@ -1,28 +1,39 @@
 import { useState, useEffect } from 'react';
-import { roomService } from '../api/services';
+import { roomService, bookingService } from '../api/services';
 import RoomCard from '../components/RoomCard';
 import BookingModal from '../components/BookingModal';
+import RoomReviewsModal from '../components/RoomReviewsModal';
 import { useAuth } from '../context/AuthContext';
 
 export default function Offers({ onLoginClick }) {
   const { isAuthenticated } = useAuth();
   const [rooms, setRooms] = useState([]);
+  const [promos, setPromos] = useState([
+    { code: 'EARLY30', discountPercent: 30, label: 'Early Bird Special — 30% Off' },
+    { code: 'STARLIGHT15', discountPercent: 15, label: 'Starlight Privilege — 15% Off' },
+    { code: 'VIP10', discountPercent: 10, label: 'Member Instant Perk — 10% Off' },
+  ]);
+  const [selectedPromo, setSelectedPromo] = useState('EARLY30');
   const [loading, setLoading] = useState(true);
   const [bookingRoom, setBookingRoom] = useState(null);
+  const [reviewsRoom, setReviewsRoom] = useState(null);
+
+  const fetchRooms = async () => {
+    try {
+      const allRooms = await roomService.getAll();
+      setRooms(allRooms.filter((r) => r.available && r.roomsLeft > 0));
+    } catch (err) {
+      console.error('Failed to fetch rooms:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchRooms = async () => {
-      try {
-        const allRooms = await roomService.getAll();
-        // Show rooms with availability (simulating "offers")
-        setRooms(allRooms.filter((r) => r.available && r.roomsLeft > 0));
-      } catch (err) {
-        console.error('Failed to fetch rooms:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchRooms();
+    bookingService.getPromos().then((list) => {
+      if (Array.isArray(list) && list.length > 0) setPromos(list);
+    }).catch(() => {});
   }, []);
 
   const handleBookNow = (room) => {
@@ -35,9 +46,6 @@ export default function Offers({ onLoginClick }) {
 
   return (
     <div className="min-h-screen bg-navy-950">
-      {/* ==========================================
-          PAGE HEADER
-          ========================================== */}
       <div style={{ paddingTop: '8rem', paddingBottom: '2rem' }} className="px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto text-center">
           <p className="text-gold-400 text-sm font-semibold uppercase tracking-[0.2em] mb-3">
@@ -50,49 +58,48 @@ export default function Offers({ onLoginClick }) {
             Exclusive <span className="text-gradient-gold">Offers</span>
           </h1>
           <p className="text-white/50 max-w-2xl mx-auto text-base leading-relaxed text-center">
-            Handpicked deals on our finest properties. Book now and save up to 30% on luxury stays across the globe.
+            Select a promo code below to auto-apply instant savings when reserving any available luxury stay.
           </p>
           <div className="w-20 h-1 bg-gradient-gold mx-auto mt-6 rounded-full" />
         </div>
       </div>
 
-      {/* ==========================================
-          OFFERS BANNER
-          ========================================== */}
+      {/* Interactive Promo Codes Banner */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" style={{ marginBottom: '2.5rem' }}>
-        <div
-          className="rounded-2xl overflow-hidden"
-          style={{
-            background: 'linear-gradient(135deg, rgba(212,168,83,0.15) 0%, rgba(184,145,46,0.08) 100%)',
-            border: '1px solid rgba(212,168,83,0.2)',
-            padding: '2rem 2.5rem',
-          }}
-        >
-          <div className="flex flex-col sm:flex-row items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-gold flex items-center justify-center shrink-0">
-              <svg className="w-7 h-7 text-navy-950" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
-              </svg>
-            </div>
-            <div className="text-center sm:text-left">
-              <h3 className="text-white font-semibold text-lg" style={{ fontFamily: 'var(--font-heading)' }}>
-                Early Bird Special — Save Up to 30%
-              </h3>
-              <p className="text-white/50 text-sm mt-1">
-                Book 60+ days in advance and enjoy exclusive discounts on all properties. Valid for stays until March 2027.
-              </p>
-            </div>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {promos.map((p) => {
+            const active = selectedPromo === p.code;
+            return (
+              <button
+                key={p.code}
+                type="button"
+                onClick={() => setSelectedPromo(p.code)}
+                className={`text-left rounded-2xl p-5 transition-all border ${
+                  active
+                    ? 'border-gold-400 bg-gold-400/15 shadow-gold'
+                    : 'border-white/10 bg-white/5 hover:border-gold-400/50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="px-3 py-1 rounded-full bg-gold-400/20 text-gold-300 font-mono text-xs font-bold">
+                    {p.code}
+                  </span>
+                  <span className="text-emerald-400 text-xs font-semibold">
+                    {active ? 'Active ✓' : 'Click to Apply'}
+                  </span>
+                </div>
+                <p className="text-white font-semibold text-sm">{p.label}</p>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* ==========================================
-          ROOM CARDS
-          ========================================== */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" style={{ paddingBottom: '5rem' }}>
-        {/* Results Count */}
         <p className="text-white/50 text-sm" style={{ marginBottom: '1.5rem' }}>
-          {loading ? 'Loading offers...' : `${rooms.length} special offers available`}
+          {loading
+            ? 'Loading offers...'
+            : `${rooms.length} special offers available · Promo "${selectedPromo}" pre-selected`}
         </p>
 
         {loading ? (
@@ -111,11 +118,6 @@ export default function Offers({ onLoginClick }) {
           </div>
         ) : rooms.length === 0 ? (
           <div className="text-center" style={{ padding: '5rem 0' }}>
-            <div className="w-20 h-20 rounded-full glass flex items-center justify-center mx-auto mb-6">
-              <svg className="w-10 h-10 text-white/30" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
-              </svg>
-            </div>
             <h3 className="text-xl text-white font-semibold mb-2" style={{ fontFamily: 'var(--font-heading)' }}>
               No Offers Available Right Now
             </h3>
@@ -131,19 +133,27 @@ export default function Offers({ onLoginClick }) {
                 className="animate-fade-in-up"
                 style={{ animationDelay: `${index * 0.08}s`, opacity: 0 }}
               >
-                <RoomCard room={room} onBookNow={handleBookNow} />
+                <RoomCard room={room} onBookNow={handleBookNow} onViewReviews={setReviewsRoom} />
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* Booking Modal */}
       <BookingModal
         isOpen={!!bookingRoom}
         onClose={() => setBookingRoom(null)}
         room={bookingRoom}
-        onSuccess={() => setBookingRoom(null)}
+        initialPromo={selectedPromo}
+        onSuccess={() => { setBookingRoom(null); fetchRooms(); }}
+      />
+
+      <RoomReviewsModal
+        isOpen={!!reviewsRoom}
+        onClose={() => setReviewsRoom(null)}
+        room={reviewsRoom}
+        onLoginClick={onLoginClick}
+        onReviewUpdated={fetchRooms}
       />
     </div>
   );

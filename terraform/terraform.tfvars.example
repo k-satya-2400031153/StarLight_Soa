@@ -1,0 +1,6 @@
+aws_region    = "ap-south-1"
+instance_type = "t3.medium"
+repo_url      = "https://github.com/k-satya-2400031153/StarLight_Soa.git"
+key_name      = ""
+db_password   = "change-me-strong-password"
+jwt_secret    = "replace-with-64-plus-character-secret-key-for-production-jwt-signing"

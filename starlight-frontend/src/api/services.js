@@ -1,30 +1,33 @@
 /* =====================================================
    SERVICE LAYER — Starlight Stays & Resorts
    =====================================================
-   Uses mock data with optional backend connection.
-   When Spring Boot backend is running, it fetches from
-   the real API. Otherwise falls back to mock data.
+   Connects to Spring Boot microservices via API Gateway
+   with graceful mock fallback for offline preview.
    ===================================================== */
 
 import { API_BASE_URL, ENDPOINTS, getAuthHeaders, getPublicHeaders } from './config';
-import { mockRooms, mockBookings, mockUser } from './mockData';
+import { mockRooms, mockBookings } from './mockData';
 
-// Simulate network delay for mock data
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-// Helper: try backend first, fallback to mock
 const tryFetchOrFallback = async (fetchFn, fallbackFn) => {
   try {
     return await fetchFn();
   } catch (err) {
+    if (err.isApiError) throw err;
     console.warn('Backend unavailable, using mock data:', err.message);
     return await fallbackFn();
   }
 };
 
+const apiError = (message) => {
+  const err = new Error(message);
+  err.isApiError = true;
+  return err;
+};
+
 /* =====================================================
    AUTH SERVICE
-   Matches: POST /api/auth/login, POST /api/auth/register
    ===================================================== */
 export const authService = {
   login: async (username, password) => {
@@ -37,7 +40,7 @@ export const authService = {
         });
         const data = await response.json();
         if (!response.ok || data.status === 'error') {
-          throw new Error(data.message || 'Invalid credentials');
+          throw apiError(data.message || 'Invalid credentials');
         }
         return data;
       },
@@ -66,7 +69,7 @@ export const authService = {
         });
         const data = await response.json();
         if (!response.ok || data.status === 'error') {
-          throw new Error(data.message || 'Registration failed');
+          throw apiError(data.message || 'Registration failed');
         }
         return data;
       },
@@ -87,7 +90,6 @@ export const authService = {
 
 /* =====================================================
    ROOM SERVICE
-   Matches: GET /api/rooms, GET /api/rooms/search, GET /api/rooms/:id
    ===================================================== */
 export const roomService = {
   getAll: async () => {
@@ -167,10 +169,69 @@ export const roomService = {
 };
 
 /* =====================================================
+   REVIEW SERVICE (ROOM-SERVICE + BOOKING-SERVICE)
+   ===================================================== */
+export const reviewService = {
+  getByRoom: async (roomId) => {
+    return tryFetchOrFallback(
+      async () => {
+        const response = await fetch(`${API_BASE_URL}${ENDPOINTS.REVIEWS_BY_ROOM}/${roomId}`, {
+          headers: getPublicHeaders(),
+        });
+        if (!response.ok) throw new Error('Failed to fetch reviews');
+        return response.json();
+      },
+      async () => []
+    );
+  },
+
+  create: async (reviewData) => {
+    const response = await fetch(`${API_BASE_URL}${ENDPOINTS.REVIEWS_CREATE}`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(reviewData),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw apiError(data.message || 'Unable to submit review');
+    }
+    return data;
+  },
+
+  remove: async (reviewId) => {
+    const response = await fetch(`${API_BASE_URL}${ENDPOINTS.REVIEWS_DELETE}/${reviewId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw apiError(data.message || 'Unable to delete review');
+    }
+    return data;
+  },
+};
+
+/* =====================================================
    BOOKING SERVICE
-   Matches: POST /api/bookings, GET /api/bookings/user/:id, DELETE /api/bookings/:id
    ===================================================== */
 export const bookingService = {
+  getPromos: async () => {
+    return tryFetchOrFallback(
+      async () => {
+        const response = await fetch(`${API_BASE_URL}${ENDPOINTS.BOOKINGS_PROMOS}`, {
+          headers: getPublicHeaders(),
+        });
+        if (!response.ok) throw new Error('Failed to load promos');
+        return response.json();
+      },
+      async () => [
+        { code: 'EARLY30', discountPercent: 30, label: 'Early Bird Special — 30% Off' },
+        { code: 'STARLIGHT15', discountPercent: 15, label: 'Starlight Privilege — 15% Off' },
+        { code: 'VIP10', discountPercent: 10, label: 'Member Instant Perk — 10% Off' },
+      ]
+    );
+  },
+
   create: async (bookingData) => {
     return tryFetchOrFallback(
       async () => {
@@ -179,8 +240,11 @@ export const bookingService = {
           headers: getAuthHeaders(),
           body: JSON.stringify(bookingData),
         });
-        if (!response.ok) throw new Error('Booking failed');
-        return response.json();
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw apiError(data.message || 'Booking failed');
+        }
+        return data;
       },
       async () => {
         await delay(1200);
@@ -223,7 +287,7 @@ export const bookingService = {
         });
         const data = await response.json();
         if (!response.ok || data.status === 'error') {
-          throw new Error(data.message || 'Cancellation failed');
+          throw apiError(data.message || 'Cancellation failed');
         }
         return data;
       },

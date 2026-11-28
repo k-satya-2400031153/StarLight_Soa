@@ -22,6 +22,9 @@ public class Booking {
     private LocalDate checkOut;
     private int guests;
     private int totalPrice;
+    private String promoCode;
+    @Column(nullable = true)
+    private Integer discountAmount = 0;
     private String status;      // CONFIRMED, COMPLETED, CANCELLED
     private LocalDateTime createdAt;
     private String image;
@@ -40,6 +43,7 @@ public class Booking {
         this.checkOut = checkOut;
         this.guests = guests;
         this.totalPrice = totalPrice;
+        this.discountAmount = 0;
         this.image = image;
         this.status = "CONFIRMED";
     }
@@ -48,6 +52,7 @@ public class Booking {
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
         if (this.status == null) this.status = "CONFIRMED";
+        if (this.discountAmount == null) this.discountAmount = 0;
         if (this.bookingId == null) {
             this.bookingId = "BK-2026-" + String.format("%03d", (int)(Math.random() * 900) + 100);
         }
@@ -86,6 +91,12 @@ public class Booking {
 
     public int getTotalPrice() { return totalPrice; }
     public void setTotalPrice(int totalPrice) { this.totalPrice = totalPrice; }
+
+    public String getPromoCode() { return promoCode; }
+    public void setPromoCode(String promoCode) { this.promoCode = promoCode; }
+
+    public int getDiscountAmount() { return discountAmount != null ? discountAmount : 0; }
+    public void setDiscountAmount(Integer discountAmount) { this.discountAmount = discountAmount != null ? discountAmount : 0; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

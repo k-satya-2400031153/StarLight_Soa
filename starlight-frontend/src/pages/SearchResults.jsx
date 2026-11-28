@@ -5,6 +5,7 @@ import { roomTypes } from '../api/mockData';
 import SearchBar from '../components/SearchBar';
 import RoomCard from '../components/RoomCard';
 import BookingModal from '../components/BookingModal';
+import RoomReviewsModal from '../components/RoomReviewsModal';
 import { useAuth } from '../context/AuthContext';
 
 export default function SearchResults({ onLoginClick }) {
@@ -13,6 +14,7 @@ export default function SearchResults({ onLoginClick }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [bookingRoom, setBookingRoom] = useState(null);
+  const [reviewsRoom, setReviewsRoom] = useState(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Filter state
@@ -296,7 +298,7 @@ export default function SearchResults({ onLoginClick }) {
                     className="animate-fade-in-up"
                     style={{ animationDelay: `${index * 0.08}s`, opacity: 0 }}
                   >
-                    <RoomCard room={room} onBookNow={handleBookNow} />
+                    <RoomCard room={room} onBookNow={handleBookNow} onViewReviews={setReviewsRoom} />
                   </div>
                 ))}
               </div>
@@ -310,7 +312,16 @@ export default function SearchResults({ onLoginClick }) {
         isOpen={!!bookingRoom}
         onClose={() => setBookingRoom(null)}
         room={bookingRoom}
-        onSuccess={() => setBookingRoom(null)}
+        onSuccess={() => { setBookingRoom(null); fetchRooms(); }}
+      />
+
+      {/* Guest Reviews Modal */}
+      <RoomReviewsModal
+        isOpen={!!reviewsRoom}
+        onClose={() => setReviewsRoom(null)}
+        room={reviewsRoom}
+        onLoginClick={onLoginClick}
+        onReviewUpdated={() => fetchRooms()}
       />
     </div>
   );

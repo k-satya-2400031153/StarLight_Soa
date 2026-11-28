@@ -76,9 +76,22 @@ public class GatewayController {
 
     // ==================== BOOKING ROUTES (PROTECTED) ====================
 
+    // GET /api/bookings/promos → BOOKING-SERVICE /api/bookings/promos (PUBLIC)
+    @GetMapping("/api/bookings/promos")
+    public ResponseEntity<String> getBookingPromos() {
+        return GS.invokeGet("BOOKING-SERVICE", "api/bookings/promos");
+    }
+
     // POST /api/bookings → BOOKING-SERVICE /api/bookings
     @PostMapping("/api/bookings")
-    public ResponseEntity<String> createBooking(@RequestBody Map<String, Object> data) {
+    public ResponseEntity<String> createBooking(@RequestBody Map<String, Object> data,
+                                                jakarta.servlet.http.HttpServletRequest request) {
+        if (data.get("userId") == null || data.get("userId").toString().isBlank()) {
+            Object username = request.getAttribute("username");
+            if (username != null) {
+                data.put("userId", username.toString());
+            }
+        }
         return GS.invokePost("BOOKING-SERVICE", "api/bookings", data);
     }
 
@@ -98,6 +111,36 @@ public class GatewayController {
     @DeleteMapping("/api/bookings/{id}")
     public ResponseEntity<String> cancelBooking(@PathVariable Long id) {
         return GS.invokeDelete("BOOKING-SERVICE", "api/bookings/" + id);
+    }
+
+    // ==================== REVIEW ROUTES ====================
+
+    // GET /api/reviews/room/{roomId} → ROOM-SERVICE /api/reviews/room/{roomId} (PUBLIC)
+    @GetMapping("/api/reviews/room/{roomId}")
+    public ResponseEntity<String> getReviewsByRoom(@PathVariable Long roomId) {
+        return GS.invokeGet("ROOM-SERVICE", "api/reviews/room/" + roomId);
+    }
+
+    // POST /api/reviews → ROOM-SERVICE /api/reviews (PROTECTED — JWT required)
+    @PostMapping("/api/reviews")
+    public ResponseEntity<String> addReview(@RequestBody Map<String, Object> data,
+                                            jakarta.servlet.http.HttpServletRequest request) {
+        Object username = request.getAttribute("username");
+        if (username != null) {
+            data.put("username", username.toString());
+        }
+        return GS.invokePost("ROOM-SERVICE", "api/reviews", data);
+    }
+
+    // DELETE /api/reviews/{id} → ROOM-SERVICE /api/reviews/{id} (PROTECTED — JWT required)
+    @DeleteMapping("/api/reviews/{id}")
+    public ResponseEntity<String> deleteReview(@PathVariable Long id,
+                                               jakarta.servlet.http.HttpServletRequest request) {
+        Object username = request.getAttribute("username");
+        Object role = request.getAttribute("role");
+        String query = "api/reviews/" + id + "?username=" + (username != null ? username : "")
+                + "&role=" + (role != null ? role : "");
+        return GS.invokeDelete("ROOM-SERVICE", query);
     }
 
     // ==================== ADMIN ROUTES (PROTECTED — JWT + ADMIN ROLE REQUIRED) ====================

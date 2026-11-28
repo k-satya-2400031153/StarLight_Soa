@@ -4,84 +4,91 @@
 **Use Case:** PS004 – Multi-Property Hospitality Reservation & Management System  
 **Team:** PS04-S-03-02  
 
-Starlight Stays is a full-stack microservices hospitality booking platform built with **Spring Boot 3.4.1**, **Spring Cloud Netflix Eureka**, **JWT + Role-Based Access Control (RBAC)**, **PostgreSQL**, **Springdoc OpenAPI (Swagger UI)**, and a **React + Vite + Tailwind CSS** frontend.
+Starlight Stays is a full-stack microservices hospitality platform built with **Spring Boot 3.4.1**, **Spring Cloud Netflix Eureka**, **Spring Cloud LoadBalancer**, **JWT + RBAC**, **PostgreSQL**, **Springdoc OpenAPI (Swagger UI)**, **Docker**, **Terraform (IaC)**, and a **React + Vite + Tailwind CSS** frontend.
 
 ---
 
 ## Architecture & Microservices
 
-| Service | Name in Eureka | Port | Responsibility |
+| Service | Eureka Name | Port | Key Capabilities |
 | --- | --- | --- | --- |
-| Eureka Server | `EUREKA-SERVER` | `8761` | Service registry and discovery |
-| API Gateway | `GATEWAY` | `8765` | Central routing, JWT auth filter, RBAC, CORS, aggregated Swagger UI |
-| User Service | `USER-SERVICE` | `8081` | Registration, login, JWT issuance, user profiles |
-| Room Service | `ROOM-SERVICE` | `8082` | Property/room catalog, search filters, admin CRUD |
-| Booking Service | `BOOKING-SERVICE` | `8083` | Reservations, Eureka-based room enrichment, booking updates & cancellation |
-| Frontend App | — | `5173` | React + Vite UI (`Home`, `Search`, `Offers`, `Dashboard`, `Architecture`, `Review2`, `About`) |
+| Eureka Server | `EUREKA-SERVER` | `8761` | Service registry, discovery & Actuator health |
+| API Gateway | `GATEWAY` | `8765` | `LoadBalancerClient` routing, JWT auth filter, RBAC, CORS, aggregated Swagger UI |
+| User Service | `USER-SERVICE` | `8081` | Registration, login, JWT issuance, profiles |
+| Room Service | `ROOM-SERVICE` | `8082` | Property catalog, search, admin CRUD, live inventory sync, guest reviews & rating engine |
+| Booking Service | `BOOKING-SERVICE` | `8083` | Reservations, promo discounts (`EARLY30`, `STARLIGHT15`, `VIP10`), room inventory sync, updates & cancellation |
+| Frontend App | — | `5173` (dev) / `80` (Docker) | React + Vite UI, interactive guest reviews, promo checkout, printable booking receipts, `/review2` dashboard |
+
+---
+
+## Key Features Integrated End-to-End
+
+1. **Spring Cloud LoadBalancer + Service Discovery:** API Gateway (`GatewayService`) and inter-service calls (`BookingService` ↔ `RoomService`, `ReviewService` ↔ `BookingService`) resolve targets via `LoadBalancerClient` with `DiscoveryClient` fallback.
+2. **Verified Guest Reviews & Dynamic Room Rating Engine:** Authenticated guests submit 1–5 star reviews (`POST /api/reviews`), `ROOM-SERVICE` verifies stay history with `BOOKING-SERVICE`, marks `verifiedStay`, and recalculates `Room.rating` & `Room.reviewCount` transactionally.
+3. **Promo Code Pricing Engine & Real-Time Inventory Sync:** Applying `EARLY30` (30%), `STARLIGHT15` (15%), or `VIP10` (10%) computes server-side discounts, reserves room inventory (`roomsLeft - 1`) via `ROOM-SERVICE`, and restores availability on cancellation.
+4. **Printable Booking Invoices & Cloud-Ready Env Config:** Guests can view and print booking receipts from `/dashboard`, and all services support environment variables + `/actuator/health`.
 
 ---
 
 ## Quick URLs (Local)
 
-- **Frontend Application:** `http://localhost:5173`
+- **Frontend:** `http://localhost:5173`
 - **Centralized Swagger UI (Gateway):** `http://localhost:8765/swagger-ui/index.html`
 - **Eureka Dashboard:** `http://localhost:8761`
-- **Individual OpenAPI Specs:**
-  - User Service: `http://localhost:8081/v3/api-docs`
-  - Room Service: `http://localhost:8082/v3/api-docs`
-  - Booking Service: `http://localhost:8083/v3/api-docs`
+- **Actuator Health:** `http://localhost:8765/actuator/health`
 
 ---
 
 ## API Endpoints (via Gateway `:8765`)
 
 ### Public Endpoints
-- `POST /api/auth/register` — Register user (`USER` default role)
-- `POST /api/auth/login` — Authenticate and receive JWT token
-- `GET /api/rooms` — List all rooms
-- `GET /api/rooms/search?location=&type=&minPrice=&maxPrice=&guests=` — Filter rooms
-- `GET /api/rooms/{id}` — Room details
+- `POST /api/auth/register` / `POST /api/auth/login`
+- `GET /api/rooms`, `GET /api/rooms/search`, `GET /api/rooms/{id}`
+- `GET /api/reviews/room/{roomId}`
+- `GET /api/bookings/promos`
 
 ### Authenticated User Endpoints (`Authorization: Bearer <token>`)
-- `GET /api/users/profile` — Logged-in user profile
-- `POST /api/bookings` — Create booking (verifies & enriches room data via `ROOM-SERVICE`)
-- `GET /api/bookings/user/{userId}` — List user bookings
-- `PUT /api/bookings/{id}` — Update booking details/status
-- `DELETE /api/bookings/{id}` — Cancel booking
+- `GET /api/users/profile`
+- `POST /api/bookings`, `GET /api/bookings/user/{userId}`, `PUT /api/bookings/{id}`, `DELETE /api/bookings/{id}`
+- `POST /api/reviews`, `DELETE /api/reviews/{id}`
 
-### Admin Endpoints (`Authorization: Bearer <token>` with `ADMIN` role)
-- `GET /api/admin/users` — List all registered users
-- `GET /api/admin/bookings` — List all bookings
-- `POST /api/admin/rooms` — Create room
-- `PUT /api/admin/rooms/{id}` — Update room
-- `DELETE /api/admin/rooms/{id}` — Delete room
-- `GET /api/admin/system-status` — Aggregated Eureka service discovery status
+### Admin Endpoints (`ADMIN` role required)
+- `GET /api/admin/users`, `GET /api/admin/bookings`, `GET /api/admin/system-status`
+- `POST /api/admin/rooms`, `PUT /api/admin/rooms/{id}`, `DELETE /api/admin/rooms/{id}`
 
 ---
 
-## Prerequisites & Running Locally
+## Running Locally
 
-### Prerequisites
-- Java 21+ (tested on JDK 25)
-- PostgreSQL running on `localhost:5432` with database `starlight` (`postgres` / `root`)
-- Node.js & npm (for `starlight-frontend`)
-
-### Start Everything
 ```bat
 start_all.bat
 ```
-Or run backend and frontend separately:
-```bat
-cd starlight-backend && build_and_run.bat
-cd starlight-frontend && npm install && npm run dev
+
+## Automated Unit, Integration & Contract Testing (JUnit 5 + AssertJ + Spring Boot Test)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run_review2_tests.ps1
 ```
 
 ---
 
-## Automated Testing
+## Docker & Terraform Cloud Deployment
 
-Run all JUnit 5 unit tests across `userservice`, `roomservice`, `bookingservice`, and `gateway`, plus live API Gateway & RBAC checks:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\run_review2_tests.ps1
+### Docker Compose (Full 7-Container Stack)
+```bash
+cp .env.example .env
+docker compose up -d --build
 ```
-Postman collection is also included at `Starlight_SOA_Review2_Postman_Collection.json`.
+- Frontend (Nginx + `/api` proxy): `http://localhost`
+- API Gateway / Swagger: `http://localhost:8765/swagger-ui/index.html`
+- Eureka Dashboard: `http://localhost:8761`
+
+### Terraform IaC (`terraform/`)
+Provisions an AWS VPC, Internet Gateway, Public Subnet, Security Group (`80`, `8765`, `8761`, `22`), and EC2 host that installs Docker & launches the entire `docker-compose.yml` stack automatically:
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars
+terraform init
+terraform plan
+terraform apply
+```

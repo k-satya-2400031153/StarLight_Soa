@@ -1,11 +1,11 @@
 # ==============================================================================
-# STARLIGHT STAYS — REVIEW 2 AUTOMATED TEST RUNNER
-# Rubric 5: Testing, Validation and Demonstration (10 Marks)
+# STARLIGHT STAYS — REVIEW 2 & 3 AUTOMATED TEST RUNNER
+# Unit, SpringBootTest Integration, Contract (AssertJ) & Live Gateway Tests
 # ==============================================================================
 
 Write-Host ""
 Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host "       STARLIGHT STAYS - SOA REVIEW 2 AUTOMATED TEST SUITE             " -ForegroundColor Yellow
+Write-Host "    STARLIGHT STAYS - SOA AUTOMATED UNIT, INTEGRATION & LIVE SUITE     " -ForegroundColor Yellow
 Write-Host "======================================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -16,7 +16,7 @@ $services = @("userservice", "roomservice", "bookingservice", "gateway")
 $totalPassed = 0
 $results = @{}
 
-Write-Host ">>> PHASE 1: EXECUTING MAVEN UNIT & INTEGRATION TESTS (56 TESTS)" -ForegroundColor Magenta
+Write-Host ">>> PHASE 1: EXECUTING MAVEN UNIT, INTEGRATION & CONTRACT TESTS" -ForegroundColor Magenta
 Write-Host "----------------------------------------------------------------------"
 
 foreach ($svc in $services) {
@@ -47,15 +47,15 @@ foreach ($svc in $services) {
 
 Write-Host ""
 Write-Host "----------------------------------------------------------------------"
-Write-Host "  UNIT TEST SUMMARY:" -ForegroundColor Cyan
+Write-Host "  TEST SUMMARY:" -ForegroundColor Cyan
 foreach ($k in $results.Keys) {
     Write-Host "    - Microservice $k : $($results[$k])" -ForegroundColor Green
 }
-Write-Host "  TOTAL PASSING UNIT TESTS: $totalPassed" -ForegroundColor Yellow
+Write-Host "  TOTAL PASSING TESTS: $totalPassed" -ForegroundColor Yellow
 Write-Host "----------------------------------------------------------------------"
 Write-Host ""
 
-Write-Host ">>> PHASE 2: LIVE API GATEWAY & RBAC VALIDATION" -ForegroundColor Magenta
+Write-Host ">>> PHASE 2: LIVE API GATEWAY, RBAC & NEW FEATURE VALIDATION" -ForegroundColor Magenta
 Write-Host "----------------------------------------------------------------------"
 
 $gatewayUrl = "http://localhost:8765"
@@ -72,8 +72,7 @@ if (-not $isLive) {
     Write-Host "       To run live tests, start services using 'start_all.bat' then re-run this script." -ForegroundColor Gray
 } else {
     Write-Host "Gateway is LIVE on :8765. Running Live Positive & Negative Tests..." -ForegroundColor Green
-    
-    # Test 1: Public endpoint (Positive)
+
     try {
         $res = Invoke-RestMethod -Uri "$gatewayUrl/api/rooms" -Method GET
         Write-Host "  [PASS] [Positive] Public Room Browsing (/api/rooms) -> 200 OK" -ForegroundColor Green
@@ -81,7 +80,14 @@ if (-not $isLive) {
         Write-Host "  [FAIL] Public Room Browsing" -ForegroundColor Red
     }
 
-    # Test 2: Protected endpoint without token (Negative - 401)
+    try {
+        $promos = Invoke-RestMethod -Uri "$gatewayUrl/api/bookings/promos" -Method GET
+        $revs = Invoke-RestMethod -Uri "$gatewayUrl/api/reviews/room/1" -Method GET
+        Write-Host "  [PASS] [Positive] Public Promos ($($promos.Count) codes) & Room Reviews endpoints -> 200 OK" -ForegroundColor Green
+    } catch {
+        Write-Host "  [FAIL] Public Promos/Reviews check failed: $_" -ForegroundColor Red
+    }
+
     try {
         $res = Invoke-RestMethod -Uri "$gatewayUrl/api/users/profile" -Method GET
         Write-Host "  [FAIL] Should have been rejected with 401" -ForegroundColor Red
@@ -93,7 +99,6 @@ if (-not $isLive) {
         }
     }
 
-    # Test 3: Login as USER & ADMIN
     $userToken = ""
     $adminToken = ""
     try {
@@ -114,7 +119,6 @@ if (-not $isLive) {
         Write-Host "  [FAIL] Admin Login failed: $_" -ForegroundColor Red
     }
 
-    # Test 4: Negative Login with wrong password
     try {
         $badBody = @{ username = "satya"; password = "wrong_password" } | ConvertTo-Json
         $badRes = Invoke-RestMethod -Uri "$gatewayUrl/api/auth/login" -Method POST -Body $badBody -ContentType "application/json"
@@ -125,7 +129,6 @@ if (-not $isLive) {
         Write-Host "  [PASS] [Negative] Login with wrong credentials rejected -> 401/Error" -ForegroundColor Green
     }
 
-    # Test 5: RBAC - USER accessing Admin route (Negative - 403 Forbidden)
     if ($userToken) {
         try {
             $headers = @{ Authorization = "Bearer $userToken" }
@@ -140,7 +143,6 @@ if (-not $isLive) {
         }
     }
 
-    # Test 6: RBAC - ADMIN accessing Admin route (Positive - 200 OK)
     if ($adminToken) {
         try {
             $headers = @{ Authorization = "Bearer $adminToken" }
@@ -151,7 +153,6 @@ if (-not $isLive) {
         }
     }
 
-    # Test 7: Tampered Token Check (Negative - 401)
     try {
         $headers = @{ Authorization = "Bearer invalid.tampered.token" }
         $res = Invoke-RestMethod -Uri "$gatewayUrl/api/users/profile" -Headers $headers -Method GET
@@ -162,12 +163,11 @@ if (-not $isLive) {
         }
     }
 
-    # Test 8: Inter-Service Booking & Dynamic Discovery
     if ($adminToken) {
         try {
             $headers = @{ Authorization = "Bearer $adminToken" }
             $res = Invoke-RestMethod -Uri "$gatewayUrl/api/admin/system-status" -Headers $headers -Method GET
-            Write-Host "  [PASS] [Positive] Dynamic Service Discovery: $($res.totalServicesRegistered) services registered with Eureka" -ForegroundColor Green
+            Write-Host "  [PASS] [Positive] Dynamic Discovery & LoadBalancer: $($res.totalServicesRegistered) services UP (LoadBalancer: $($res.loadBalancerEnabled))" -ForegroundColor Green
         } catch {
             Write-Host "  [WARN] Service status check note: $_" -ForegroundColor Yellow
         }
@@ -176,6 +176,6 @@ if (-not $isLive) {
 
 Write-Host ""
 Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host "               REVIEW 2 VALIDATION COMPLETED SUCCESSFULLY!             " -ForegroundColor Green
+Write-Host "           AUTOMATED VALIDATION SUITE COMPLETED SUCCESSFULLY!          " -ForegroundColor Green
 Write-Host "======================================================================" -ForegroundColor Cyan
 Write-Host ""

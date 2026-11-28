@@ -1,7 +1,9 @@
 package soa.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
+import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
@@ -18,11 +20,26 @@ public class GatewayService {
 
     private final DiscoveryClient DC;
 
+    @Autowired(required = false)
+    private LoadBalancerClient loadBalancerClient;
+
+    @Autowired
     public GatewayService(DiscoveryClient DC) {
         this.DC = DC;
     }
 
+    public GatewayService(DiscoveryClient DC, LoadBalancerClient loadBalancerClient) {
+        this.DC = DC;
+        this.loadBalancerClient = loadBalancerClient;
+    }
+
     public String getServiceUrl(String serviceName) {
+        if (loadBalancerClient != null) {
+            ServiceInstance chosen = loadBalancerClient.choose(serviceName);
+            if (chosen != null) {
+                return chosen.getUri().toString();
+            }
+        }
         List<ServiceInstance> instances = DC.getInstances(serviceName);
         if (instances.isEmpty()) {
             return null;
@@ -34,7 +51,7 @@ public class GatewayService {
     public ResponseEntity<String> invokeGet(String serviceName, String endpoint) {
         String baseUrl = getServiceUrl(serviceName);
         if (baseUrl == null) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Service not registered with Eureka: " + serviceName + "\"}");
+            return serviceUnavailable(serviceName, null);
         }
         String url = baseUrl + "/" + endpoint;
         System.out.println("Gateway → GET " + url);
@@ -51,9 +68,9 @@ public class GatewayService {
         } catch (HttpServerErrorException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
         } catch (ResourceAccessException e) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Cannot connect to " + serviceName + " at " + baseUrl + "\"}");
+            return serviceUnavailable(serviceName, baseUrl);
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("{\"status\":\"error\",\"error\":\"Internal Gateway Error\",\"message\":\"" + e.getMessage() + "\"}");
+            return internalError(e);
         }
     }
 
@@ -61,7 +78,7 @@ public class GatewayService {
     public ResponseEntity<String> invokePost(String serviceName, String endpoint, Object data) {
         String baseUrl = getServiceUrl(serviceName);
         if (baseUrl == null) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Service not registered with Eureka: " + serviceName + "\"}");
+            return serviceUnavailable(serviceName, null);
         }
         String url = baseUrl + "/" + endpoint;
         System.out.println("Gateway → POST " + url);
@@ -80,9 +97,9 @@ public class GatewayService {
         } catch (HttpServerErrorException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
         } catch (ResourceAccessException e) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Cannot connect to " + serviceName + " at " + baseUrl + "\"}");
+            return serviceUnavailable(serviceName, baseUrl);
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("{\"status\":\"error\",\"error\":\"Internal Gateway Error\",\"message\":\"" + e.getMessage() + "\"}");
+            return internalError(e);
         }
     }
 
@@ -90,7 +107,7 @@ public class GatewayService {
     public ResponseEntity<String> invokePut(String serviceName, String endpoint, Object data) {
         String baseUrl = getServiceUrl(serviceName);
         if (baseUrl == null) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Service not registered with Eureka: " + serviceName + "\"}");
+            return serviceUnavailable(serviceName, null);
         }
         String url = baseUrl + "/" + endpoint;
         System.out.println("Gateway → PUT " + url);
@@ -109,9 +126,9 @@ public class GatewayService {
         } catch (HttpServerErrorException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
         } catch (ResourceAccessException e) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Cannot connect to " + serviceName + " at " + baseUrl + "\"}");
+            return serviceUnavailable(serviceName, baseUrl);
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("{\"status\":\"error\",\"error\":\"Internal Gateway Error\",\"message\":\"" + e.getMessage() + "\"}");
+            return internalError(e);
         }
     }
 
@@ -119,7 +136,7 @@ public class GatewayService {
     public ResponseEntity<String> invokeDelete(String serviceName, String endpoint) {
         String baseUrl = getServiceUrl(serviceName);
         if (baseUrl == null) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Service not registered with Eureka: " + serviceName + "\"}");
+            return serviceUnavailable(serviceName, null);
         }
         String url = baseUrl + "/" + endpoint;
         System.out.println("Gateway → DELETE " + url);
@@ -136,13 +153,26 @@ public class GatewayService {
         } catch (HttpServerErrorException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAsString());
         } catch (ResourceAccessException e) {
-            return ResponseEntity.status(503).body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"Cannot connect to " + serviceName + " at " + baseUrl + "\"}");
+            return serviceUnavailable(serviceName, baseUrl);
         } catch (Exception e) {
-            return ResponseEntity.status(500).body("{\"status\":\"error\",\"error\":\"Internal Gateway Error\",\"message\":\"" + e.getMessage() + "\"}");
+            return internalError(e);
         }
     }
 
-    // Aggregated Eureka Service Discovery status
+    private ResponseEntity<String> serviceUnavailable(String serviceName, String baseUrl) {
+        String msg = baseUrl == null
+                ? "Service not registered with Eureka: " + serviceName
+                : "Cannot connect to " + serviceName + " at " + baseUrl;
+        return ResponseEntity.status(503)
+                .body("{\"status\":\"error\",\"error\":\"Service Unavailable\",\"message\":\"" + msg + "\"}");
+    }
+
+    private ResponseEntity<String> internalError(Exception e) {
+        return ResponseEntity.status(500)
+                .body("{\"status\":\"error\",\"error\":\"Internal Gateway Error\",\"message\":\"" + e.getMessage() + "\"}");
+    }
+
+    // Aggregated Eureka Service Discovery & LoadBalancer status
     public Map<String, Object> getAggregatedStatus() {
         Map<String, Object> status = new HashMap<>();
         List<String> services = DC.getServices();
@@ -156,11 +186,10 @@ public class GatewayService {
             serviceMap.put(s, info);
         }
         status.put("eurekaStatus", "CONNECTED");
+        status.put("loadBalancerEnabled", loadBalancerClient != null);
         status.put("services", serviceMap);
         status.put("totalServicesRegistered", services.size());
         status.put("timestamp", java.time.Instant.now().toString());
         return status;
     }
 }
-
-

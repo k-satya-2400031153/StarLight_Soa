@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { bookingService } from '../api/services';
 import { useAuth } from '../context/AuthContext';
+import RoomReviewsModal from '../components/RoomReviewsModal';
 
 export default function Dashboard() {
   const { user, isAuthenticated } = useAuth();
@@ -10,6 +11,8 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('active');
   const [cancelModal, setCancelModal] = useState(null);
+  const [receiptModal, setReceiptModal] = useState(null);
+  const [reviewRoom, setReviewRoom] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
@@ -52,10 +55,11 @@ export default function Dashboard() {
       style: 'currency',
       currency: 'INR',
       maximumFractionDigits: 0,
-    }).format(price);
+    }).format(price || 0);
   };
 
   const formatDate = (dateStr) => {
+    if (!dateStr) return '—';
     return new Date(dateStr).toLocaleDateString('en-IN', {
       day: 'numeric',
       month: 'short',
@@ -75,13 +79,11 @@ export default function Dashboard() {
 
   const activeBookings = bookings.filter(b => ['CONFIRMED', 'PENDING'].includes(b.status));
   const pastBookings = bookings.filter(b => ['COMPLETED', 'CANCELLED'].includes(b.status));
-
   const displayBookings = activeTab === 'active' ? activeBookings : pastBookings;
 
   return (
     <div className="min-h-screen bg-navy-950" style={{ paddingTop: '8rem', paddingBottom: '5rem' }}>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
         <div className="mb-10">
           <div className="flex items-center gap-4 mb-4">
             <div className="w-14 h-14 rounded-full bg-gradient-gold flex items-center justify-center shadow-gold">
@@ -179,11 +181,6 @@ export default function Dashboard() {
           </div>
         ) : displayBookings.length === 0 ? (
           <div className="text-center py-20">
-            <div className="w-20 h-20 rounded-full glass flex items-center justify-center mx-auto mb-6">
-              <svg className="w-10 h-10 text-white/20" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
-            </div>
             <h3 className="text-xl text-white font-semibold mb-2" style={{ fontFamily: 'var(--font-heading)' }}>
               {activeTab === 'active' ? 'No Active Reservations' : 'No Past Reservations'}
             </h3>
@@ -207,21 +204,18 @@ export default function Dashboard() {
                 style={{ animationDelay: `${index * 0.08}s`, opacity: 0 }}
               >
                 <div className="flex flex-col sm:flex-row">
-                  {/* Room Image */}
                   <div className="sm:w-44 h-40 sm:h-auto relative overflow-hidden">
                     <img
-                      src={booking.image}
+                      src={booking.image || '/images/room-deluxe.jpg'}
                       alt={booking.roomName}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent to-navy-950/50 hidden sm:block" />
                   </div>
 
-                  {/* Booking Details */}
                   <div className="flex-1 p-5 sm:p-6">
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                       <div className="flex-1">
-                        {/* Room Type & Name */}
                         <div className="flex items-center gap-3 flex-wrap mb-1">
                           <span className="text-gold-400 text-xs font-semibold uppercase tracking-wider">
                             {booking.roomType}
@@ -229,6 +223,11 @@ export default function Dashboard() {
                           <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${getStatusBadge(booking.status)}`}>
                             {booking.status}
                           </span>
+                          {booking.promoCode && (
+                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-gold-400/15 text-gold-300 border border-gold-400/30 font-mono">
+                              {booking.promoCode} (-{formatPrice(booking.discountAmount)})
+                            </span>
+                          )}
                         </div>
                         <h3
                           className="text-lg font-semibold text-white mb-2"
@@ -237,11 +236,10 @@ export default function Dashboard() {
                           {booking.roomName}
                         </h3>
 
-                        {/* Details Grid */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                           <div>
                             <p className="text-white/30 text-xs mb-0.5">Booking ID</p>
-                            <p className="text-white/70 font-medium font-mono text-xs">{booking.id}</p>
+                            <p className="text-white/70 font-medium font-mono text-xs">{booking.bookingId || booking.id}</p>
                           </div>
                           <div>
                             <p className="text-white/30 text-xs mb-0.5">Check-in</p>
@@ -258,7 +256,6 @@ export default function Dashboard() {
                         </div>
                       </div>
 
-                      {/* Price & Actions */}
                       <div className="sm:text-right flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/5 sm:ml-4">
                         <div>
                           <p className="text-white/30 text-xs mb-0.5">Total</p>
@@ -266,14 +263,36 @@ export default function Dashboard() {
                             {formatPrice(booking.totalPrice)}
                           </p>
                         </div>
-                        {booking.status === 'CONFIRMED' && (
+
+                        <div className="flex flex-wrap gap-2 justify-end">
                           <button
-                            onClick={() => setCancelModal(booking)}
-                            className="px-4 py-2 rounded-lg bg-red-500/10 text-red-400 text-sm font-medium hover:bg-red-500/20 border border-red-500/20 transition-all"
+                            onClick={() => setReceiptModal(booking)}
+                            className="px-3 py-1.5 rounded-lg bg-white/5 text-white/80 text-xs font-medium hover:bg-white/10 border border-white/10 transition-all"
                           >
-                            Cancel
+                            Receipt
                           </button>
-                        )}
+                          {booking.status !== 'CANCELLED' && booking.roomId && (
+                            <button
+                              onClick={() => setReviewRoom({
+                                id: booking.roomId,
+                                name: booking.roomName,
+                                location: booking.location,
+                                rating: 4.8,
+                              })}
+                              className="px-3 py-1.5 rounded-lg bg-gold-400/10 text-gold-300 text-xs font-medium hover:bg-gold-400/20 border border-gold-400/30 transition-all"
+                            >
+                              Write Review
+                            </button>
+                          )}
+                          {booking.status === 'CONFIRMED' && (
+                            <button
+                              onClick={() => setCancelModal(booking)}
+                              className="px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 text-xs font-medium hover:bg-red-500/20 border border-red-500/20 transition-all"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -283,6 +302,82 @@ export default function Dashboard() {
           </div>
         )}
       </div>
+
+      {/* Receipt / Invoice Modal */}
+      {receiptModal && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+          onClick={() => setReceiptModal(null)}
+        >
+          <div className="absolute inset-0 bg-navy-950/80 backdrop-blur-sm animate-fade-in" />
+          <div
+            className="relative w-full max-w-md glass-dark rounded-3xl shadow-modal overflow-hidden animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-2 bg-gradient-gold" />
+            <div className="p-7 space-y-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-gold-400 text-xs font-semibold uppercase tracking-wider">Starlight Stays Invoice</p>
+                  <h3 className="text-xl font-bold text-white mt-1" style={{ fontFamily: 'var(--font-heading)' }}>
+                    {receiptModal.roomName}
+                  </h3>
+                  <p className="text-white/50 text-xs">{receiptModal.location} · {receiptModal.roomType}</p>
+                </div>
+                <button onClick={() => setReceiptModal(null)} className="text-white/40 hover:text-white">✕</button>
+              </div>
+
+              <div className="p-4 rounded-xl bg-white/5 border border-white/10 space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-white/50">Booking Reference</span>
+                  <span className="text-white font-mono text-xs">{receiptModal.bookingId || receiptModal.id}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/50">Guest</span>
+                  <span className="text-white">{receiptModal.userId || user?.username}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/50">Dates</span>
+                  <span className="text-white">{formatDate(receiptModal.checkIn)} → {formatDate(receiptModal.checkOut)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/50">Guests</span>
+                  <span className="text-white">{receiptModal.guests}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/50">Status</span>
+                  <span className="text-emerald-400 font-semibold">{receiptModal.status}</span>
+                </div>
+                {receiptModal.promoCode && (
+                  <div className="flex justify-between text-emerald-400">
+                    <span>Promo ({receiptModal.promoCode})</span>
+                    <span>-{formatPrice(receiptModal.discountAmount)}</span>
+                  </div>
+                )}
+                <div className="border-t border-white/10 pt-2 flex justify-between font-bold text-base">
+                  <span className="text-white">Total Amount</span>
+                  <span className="text-gold-400">{formatPrice(receiptModal.totalPrice)}</span>
+                </div>
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => window.print()}
+                  className="btn-gold flex-1 !py-2.5 text-sm"
+                >
+                  Print / Save PDF
+                </button>
+                <button
+                  onClick={() => setReceiptModal(null)}
+                  className="flex-1 py-2.5 rounded-xl glass text-white text-sm font-medium hover:bg-white/10"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Cancel Confirmation Modal */}
       {cancelModal && (
@@ -297,11 +392,6 @@ export default function Dashboard() {
           >
             <div className="h-2 bg-gradient-to-r from-red-500 to-red-600" />
             <div className="p-8 text-center">
-              <div className="w-16 h-16 rounded-full bg-red-500/15 flex items-center justify-center mx-auto mb-5">
-                <svg className="w-8 h-8 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.072 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                </svg>
-              </div>
               <h3 className="text-xl font-semibold text-white mb-2" style={{ fontFamily: 'var(--font-heading)' }}>
                 Cancel Reservation?
               </h3>
@@ -309,9 +399,6 @@ export default function Dashboard() {
                 Are you sure you want to cancel your reservation at
               </p>
               <p className="text-white font-medium mb-6">{cancelModal.roomName}?</p>
-              <p className="text-white/30 text-xs mb-6">
-                Booking ID: <span className="font-mono">{cancelModal.id}</span>
-              </p>
 
               <div className="flex gap-3">
                 <button
@@ -324,25 +411,22 @@ export default function Dashboard() {
                 <button
                   onClick={() => handleCancel(cancelModal.id)}
                   disabled={cancelling}
-                  className="flex-1 py-3 rounded-xl bg-red-500 text-white text-sm font-semibold hover:bg-red-600 transition-all flex items-center justify-center gap-2"
+                  className="flex-1 py-3 rounded-xl bg-red-500 text-white text-sm font-semibold hover:bg-red-600 transition-all"
                 >
-                  {cancelling ? (
-                    <>
-                      <svg className="w-4 h-4 animate-spin-slow" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                      </svg>
-                      Cancelling...
-                    </>
-                  ) : (
-                    'Yes, Cancel'
-                  )}
+                  {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Guest Review Modal from Dashboard */}
+      <RoomReviewsModal
+        isOpen={!!reviewRoom}
+        onClose={() => setReviewRoom(null)}
+        room={reviewRoom}
+      />
     </div>
   );
 }

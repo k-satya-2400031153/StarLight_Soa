@@ -1,6 +1,7 @@
 package soa.config;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -13,17 +14,26 @@ public class WebConfig implements WebMvcConfigurer {
     @Autowired
     JwtAuthFilter jwtAuthFilter;
 
+    @Value("${cors.allowed-origins:http://localhost:*,http://127.0.0.1:*,https://*.vercel.app}")
+    private String allowedOriginPatterns;
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(jwtAuthFilter)
-                .addPathPatterns("/api/**")           // Protect all /api/** routes
-                .excludePathPatterns("/api/auth/**", "/api/rooms/**");  // Except auth and public room search
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(
+                        "/api/auth/**",
+                        "/api/rooms/**",
+                        "/api/reviews/room/**",
+                        "/api/bookings/promos"
+                );
     }
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        String[] patterns = allowedOriginPatterns.split("\\s*,\\s*");
         registry.addMapping("/**")
-                .allowedOrigins("http://localhost:5173", "http://localhost:3000")
+                .allowedOriginPatterns(patterns)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);

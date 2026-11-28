@@ -4,6 +4,7 @@ import { roomService } from '../api/services';
 import SearchBar from '../components/SearchBar';
 import RoomCard from '../components/RoomCard';
 import BookingModal from '../components/BookingModal';
+import RoomReviewsModal from '../components/RoomReviewsModal';
 import { useAuth } from '../context/AuthContext';
 
 export default function Home({ onLoginClick }) {
@@ -11,18 +12,20 @@ export default function Home({ onLoginClick }) {
   const [featuredRooms, setFeaturedRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [bookingRoom, setBookingRoom] = useState(null);
+  const [reviewsRoom, setReviewsRoom] = useState(null);
+
+  const fetchRooms = async () => {
+    try {
+      const rooms = await roomService.getAll();
+      setFeaturedRooms(rooms.slice(0, 4));
+    } catch (err) {
+      console.error('Failed to fetch rooms:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchRooms = async () => {
-      try {
-        const rooms = await roomService.getAll();
-        setFeaturedRooms(rooms.slice(0, 4));
-      } catch (err) {
-        console.error('Failed to fetch rooms:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchRooms();
   }, []);
 
@@ -167,7 +170,7 @@ export default function Home({ onLoginClick }) {
                   className="animate-fade-in-up"
                   style={{ animationDelay: `${index * 0.1}s`, opacity: 0 }}
                 >
-                  <RoomCard room={room} onBookNow={handleBookNow} />
+                  <RoomCard room={room} onBookNow={handleBookNow} onViewReviews={setReviewsRoom} />
                 </div>
               ))}
             </div>
@@ -299,7 +302,16 @@ export default function Home({ onLoginClick }) {
         isOpen={!!bookingRoom}
         onClose={() => setBookingRoom(null)}
         room={bookingRoom}
-        onSuccess={() => setBookingRoom(null)}
+        onSuccess={() => { setBookingRoom(null); fetchRooms(); }}
+      />
+
+      {/* Guest Reviews Modal */}
+      <RoomReviewsModal
+        isOpen={!!reviewsRoom}
+        onClose={() => setReviewsRoom(null)}
+        room={reviewsRoom}
+        onLoginClick={onLoginClick}
+        onReviewUpdated={fetchRooms}
       />
     </>
   );

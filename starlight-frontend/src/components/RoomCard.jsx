@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 
-export default function RoomCard({ room, onBookNow }) {
+export default function RoomCard({ room, onBookNow, onViewReviews }) {
   const navigate = useNavigate();
 
   const getAvailabilityBadge = () => {
@@ -114,6 +114,15 @@ export default function RoomCard({ room, onBookNow }) {
           </div>
           <span className="text-sm font-medium text-navy-900">{room.rating}</span>
           <span className="text-xs text-gray-400">({room.reviewCount})</span>
+          {onViewReviews && (
+            <button
+              type="button"
+              onClick={() => onViewReviews(room)}
+              className="ml-auto text-xs font-semibold text-gold-600 hover:text-gold-500 underline"
+            >
+              Reviews
+            </button>
+          )}
         </div>
 
         {/* Amenities — flex wrap with controlled overflow */}

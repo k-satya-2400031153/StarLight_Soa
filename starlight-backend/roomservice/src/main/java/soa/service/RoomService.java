@@ -7,6 +7,7 @@ import soa.model.Room;
 import soa.repo.RoomRepository;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 @Service
@@ -57,6 +58,22 @@ public class RoomService {
             if (updatedRoom.getReviewCount() >= 0) existing.setReviewCount(updatedRoom.getReviewCount());
             return RR.save(existing);
         });
+    }
+
+    @Transactional
+    public Room adjustInventory(Long id, int delta) {
+        Room room = RR.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Room not found with ID " + id));
+        int nextRoomsLeft = room.getRoomsLeft() + delta;
+        if (nextRoomsLeft < 0) {
+            throw new IllegalArgumentException("Room is sold out (no rooms left for ID " + id + ")");
+        }
+        if (room.getTotalRooms() > 0 && nextRoomsLeft > room.getTotalRooms()) {
+            nextRoomsLeft = room.getTotalRooms();
+        }
+        room.setRoomsLeft(nextRoomsLeft);
+        room.setAvailable(nextRoomsLeft > 0);
+        return RR.save(room);
     }
 
     @Transactional

@@ -16,6 +16,12 @@ public class BookingController {
     @Autowired
     BookingService BS;
 
+    // GET /api/bookings/promos — list active promo codes
+    @GetMapping("/promos")
+    public List<Map<String, Object>> getPromos() {
+        return BS.getAvailablePromos();
+    }
+
     // POST /api/bookings — create a new booking
     @PostMapping
     public Booking createBooking(@RequestBody Booking booking) {

@@ -55,6 +55,12 @@ public class RoomController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    // PUT /api/rooms/{id}/inventory?delta=-1 — reserve or release room inventory
+    @PutMapping("/{id}/inventory")
+    public ResponseEntity<Room> adjustInventory(@PathVariable Long id, @RequestParam int delta) {
+        return ResponseEntity.ok(RS.adjustInventory(id, delta));
+    }
+
     // DELETE /api/rooms/{id} — delete a room (admin)
     @DeleteMapping("/{id}")
     public ResponseEntity<java.util.Map<String, Object>> deleteRoom(@PathVariable Long id) {

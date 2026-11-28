@@ -1,0 +1,130 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: starlight-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-starlight}
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-root}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d ${DB_NAME:-starlight}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - starlight-net
+
+  eurekaserver:
+    build:
+      context: ./starlight-backend/eurekaserver
+    container_name: starlight-eureka
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    networks:
+      - starlight-net
+
+  userservice:
+    build:
+      context: ./starlight-backend/userservice
+    container_name: starlight-userservice
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-starlight}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      EUREKA_URI: http://eurekaserver:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET:-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPLKJHGFDSAZXCVBNM1234567890}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eurekaserver:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    networks:
+      - starlight-net
+
+  roomservice:
+    build:
+      context: ./starlight-backend/roomservice
+    container_name: starlight-roomservice
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-starlight}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      EUREKA_URI: http://eurekaserver:8761/eureka/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eurekaserver:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+    networks:
+      - starlight-net
+
+  bookingservice:
+    build:
+      context: ./starlight-backend/bookingservice
+    container_name: starlight-bookingservice
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-starlight}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-root}
+      EUREKA_URI: http://eurekaserver:8761/eureka/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eurekaserver:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    networks:
+      - starlight-net
+
+  gateway:
+    build:
+      context: ./starlight-backend/gateway
+    container_name: starlight-gateway
+    environment:
+      EUREKA_URI: http://eurekaserver:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET:-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPLKJHGFDSAZXCVBNM1234567890}
+      USER_API_DOCS_URL: http://userservice:8081/v3/api-docs
+      ROOM_API_DOCS_URL: http://roomservice:8082/v3/api-docs
+      BOOKING_API_DOCS_URL: http://bookingservice:8083/v3/api-docs
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:*,https://*.vercel.app}
+    depends_on:
+      eurekaserver:
+        condition: service_healthy
+    ports:
+      - "8765:8765"
+    networks:
+      - starlight-net
+
+  frontend:
+    build:
+      context: ./starlight-frontend
+      args:
+        VITE_API_BASE_URL: ""
+    container_name: starlight-frontend
+    depends_on:
+      - gateway
+    ports:
+      - "80:80"
+    networks:
+      - starlight-net
+
+volumes:
+  postgres_data:
+
+networks:
+  starlight-net:
+    driver: bridge
