@@ -1,7 +1,7 @@
 variable "location" {
   description = "Azure region allowed on your Azure for Students subscription"
   type        = string
-  default     = "eastasia"
+  default     = "indiasouthcentral"
 }
 
 variable "resource_group_name" {
