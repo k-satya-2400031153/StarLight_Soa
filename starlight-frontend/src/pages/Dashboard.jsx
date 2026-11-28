@@ -458,6 +458,10 @@ export default function Dashboard() {
                       <img
                         src={booking.image || '/images/room-deluxe.jpg'}
                         alt={booking.roomName}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = '/images/room-villa.jpg';
+                        }}
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-r from-transparent to-navy-950/50 hidden sm:block" />

@@ -153,8 +153,12 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
               {/* Room Summary */}
               <div className="flex gap-4 p-4 rounded-xl bg-white/5 border border-white/10 mb-6">
                 <img
-                  src={room.image}
+                  src={room.image || '/images/room-deluxe.jpg'}
                   alt={room.name}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = '/images/room-villa.jpg';
+                  }}
                   className="w-24 h-20 rounded-lg object-cover"
                 />
                 <div className="flex-1 min-w-0">

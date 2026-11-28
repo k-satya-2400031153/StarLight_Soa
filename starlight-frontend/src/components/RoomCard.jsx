@@ -35,8 +35,12 @@ export default function RoomCard({ room, onBookNow, onViewReviews }) {
       {/* ========== IMAGE SECTION ========== */}
       <div className="relative overflow-hidden" style={{ height: '220px' }}>
         <img
-          src={room.image}
+          src={room.image || '/images/room-deluxe.jpg'}
           alt={room.name}
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.src = '/images/room-villa.jpg';
+          }}
           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out"
         />
 
