@@ -83,7 +83,15 @@ docker compose up -d --build
 - API Gateway / Swagger: `http://localhost:8765/swagger-ui/index.html`
 - Eureka Dashboard: `http://localhost:8761`
 
-### Terraform IaC (`terraform/`)
+### Terraform IaC — Azure for Students (`terraform-azure/`)
+Provisions an Azure Resource Group, VNet, Subnet, NSG (`80`, `8765`, `8761`, `22`), Public IP + DNS, and Ubuntu VM (`eastasia`) that configures 2 GB swap, installs Docker, and runs `docker compose up -d --build`:
+```bash
+cd terraform-azure
+terraform init
+terraform apply -auto-approve
+```
+
+### Terraform IaC — AWS (`terraform/`)
 Provisions an AWS VPC, Internet Gateway, Public Subnet, Security Group (`80`, `8765`, `8761`, `22`), and EC2 host that installs Docker & launches the entire `docker-compose.yml` stack automatically:
 ```bash
 cd terraform

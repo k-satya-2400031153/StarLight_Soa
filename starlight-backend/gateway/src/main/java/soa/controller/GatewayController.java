@@ -20,6 +20,22 @@ public class GatewayController {
         return new RedirectView("/swagger-ui/index.html");
     }
 
+    // Proxy downstream OpenAPI specs so centralized Swagger works inside Docker/Cloud
+    @GetMapping(value = "/api-docs/users", produces = "application/json")
+    public ResponseEntity<String> userApiDocs() {
+        return GS.invokeGet("USER-SERVICE", "v3/api-docs");
+    }
+
+    @GetMapping(value = "/api-docs/rooms", produces = "application/json")
+    public ResponseEntity<String> roomApiDocs() {
+        return GS.invokeGet("ROOM-SERVICE", "v3/api-docs");
+    }
+
+    @GetMapping(value = "/api-docs/bookings", produces = "application/json")
+    public ResponseEntity<String> bookingApiDocs() {
+        return GS.invokeGet("BOOKING-SERVICE", "v3/api-docs");
+    }
+
     // ==================== AUTH ROUTES (PUBLIC — no JWT required) ====================
 
     // POST /api/auth/register → USER-SERVICE /api/auth/register
