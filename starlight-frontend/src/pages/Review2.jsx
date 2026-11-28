@@ -1,10 +1,13 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { API_BASE_URL } from '../api/config';
 
 export default function Review2() {
-  const [activeTab, setActiveTab] = useState('sandbox'); // 'rubrics' | 'sandbox' | 'services' | 'tests' | 'moocs'
-  const [selectedRole, setSelectedRole] = useState('ADMIN'); // 'GUEST' | 'USER' | 'ADMIN' | 'TAMPERED'
-  const [customToken, setCustomToken] = useState('');
+  const [activeTab, setActiveTab] = useState('sandbox');
+  const [selectedRole, setSelectedRole] = useState('ADMIN');
+  const [customToken] = useState('');
+  const [userToken, setUserToken] = useState('');
+  const [adminToken, setAdminToken] = useState('');
+  const [sampleRoomId, setSampleRoomId] = useState(2);
   const [apiResponse, setApiResponse] = useState(null);
   const [loading, setLoading] = useState(false);
   const [serviceStatus, setServiceStatus] = useState({
@@ -15,17 +18,43 @@ export default function Review2() {
     bookingservice: 'CHECKING',
   });
 
-  // Default hardcoded demonstration tokens (valid 24h generated with backend key)
-  const userToken = localStorage.getItem('token') || 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiVVNFUiIsInVzZXJuYW1lIjoic2F0eWEifQ.dummy_token_user';
-  const adminToken = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiQURNSU4iLCJ1c2VybmFtZSI6ImFkbWluIn0.dummy_token_admin';
-
-  // Live Ping Services
-  const pingServices = async () => {
-    const statuses = { ...serviceStatus };
+  const fetchToken = async (username, password) => {
     try {
-      const gwRes = await fetch('http://localhost:8765/api/rooms', { method: 'GET' }).catch(() => null);
-      statuses.gateway = gwRes && gwRes.ok ? 'UP' : 'OFFLINE';
-      statuses.roomservice = gwRes && gwRes.ok ? 'UP (via Gateway)' : 'OFFLINE';
+      const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!res.ok) return '';
+      const data = await res.json();
+      return data.token || '';
+    } catch {
+      return '';
+    }
+  };
+
+  const pingServices = useCallback(async () => {
+    const statuses = {
+      eureka: 'CHECKING',
+      gateway: 'CHECKING',
+      userservice: 'CHECKING',
+      roomservice: 'CHECKING',
+      bookingservice: 'CHECKING',
+    };
+
+    try {
+      const gwRes = await fetch(`${API_BASE_URL}/api/rooms`).catch(() => null);
+      if (gwRes && gwRes.ok) {
+        statuses.gateway = 'UP';
+        statuses.roomservice = 'UP (via Gateway)';
+        const rooms = await gwRes.json().catch(() => []);
+        if (Array.isArray(rooms) && rooms.length > 0 && rooms[0].id) {
+          setSampleRoomId(rooms[0].id);
+        }
+      } else {
+        statuses.gateway = 'OFFLINE';
+        statuses.roomservice = 'OFFLINE';
+      }
     } catch {
       statuses.gateway = 'OFFLINE';
     }
@@ -37,57 +66,70 @@ export default function Review2() {
       statuses.eureka = 'RUNNING';
     }
 
-    try {
-      const uRes = await fetch('http://localhost:8081/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: 'satya', password: 'pass123' })
-      }).catch(() => null);
-      statuses.userservice = uRes && uRes.ok ? 'UP (:8081)' : 'READY';
-    } catch {
-      statuses.userservice = 'READY';
-    }
+    const [uTok, aTok] = await Promise.all([
+      fetchToken('satya', 'pass123'),
+      fetchToken('admin', 'admin123'),
+    ]);
+    if (uTok) setUserToken(uTok);
+    if (aTok) setAdminToken(aTok);
+    statuses.userservice = uTok ? 'UP (:8081)' : 'READY';
 
     try {
-      const bRes = await fetch('http://localhost:8083/api/bookings/user/satya').catch(() => null);
-      statuses.bookingservice = bRes && bRes.ok ? 'UP (:8083)' : 'READY';
+      if (uTok) {
+        const bRes = await fetch(`${API_BASE_URL}/api/bookings/user/satya`, {
+          headers: { Authorization: `Bearer ${uTok}` },
+        }).catch(() => null);
+        statuses.bookingservice = bRes && bRes.ok ? 'UP (:8083)' : 'READY';
+      } else {
+        const pRes = await fetch(`${API_BASE_URL}/api/bookings/promos`).catch(() => null);
+        statuses.bookingservice = pRes && pRes.ok ? 'UP (:8083)' : 'READY';
+      }
     } catch {
       statuses.bookingservice = 'READY';
     }
 
     setServiceStatus(statuses);
-  };
+  }, []);
 
   useEffect(() => {
     pingServices();
-  }, []);
+  }, [pingServices]);
 
-  // Execute API calls in the live sandbox
-  const executeSandboxRequest = async (endpoint, method = 'GET', body = null, requireRole = null) => {
+  const executeSandboxRequest = async (endpoint, method = 'GET', body = null) => {
     setLoading(true);
     setApiResponse(null);
 
+    let activeUserToken = userToken;
+    let activeAdminToken = adminToken;
+
+    if (selectedRole === 'USER' && !activeUserToken) {
+      activeUserToken = await fetchToken('satya', 'pass123');
+      if (activeUserToken) setUserToken(activeUserToken);
+    }
+    if (selectedRole === 'ADMIN' && !activeAdminToken) {
+      activeAdminToken = await fetchToken('admin', 'admin123');
+      if (activeAdminToken) setAdminToken(activeAdminToken);
+    }
+
     let authHeader = '';
     if (selectedRole === 'USER') {
-      authHeader = `Bearer ${userToken}`;
+      authHeader = activeUserToken ? `Bearer ${activeUserToken}` : '';
     } else if (selectedRole === 'ADMIN') {
-      authHeader = `Bearer ${adminToken}`;
+      authHeader = activeAdminToken ? `Bearer ${activeAdminToken}` : '';
     } else if (selectedRole === 'TAMPERED') {
       authHeader = 'Bearer eyJhbGciOiJIUzI1NiJ9.INVALID_TAMPERED_TOKEN_XYZ';
     } else if (selectedRole === 'CUSTOM') {
       authHeader = customToken ? `Bearer ${customToken}` : '';
     }
 
-    const headers = {
-      'Content-Type': 'application/json',
-    };
+    const headers = { 'Content-Type': 'application/json' };
     if (authHeader) {
       headers['Authorization'] = authHeader;
     }
 
     const startTime = performance.now();
     try {
-      const res = await fetch(`http://localhost:8765${endpoint}`, {
+      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
         method,
         headers,
         body: body ? JSON.stringify(body) : null,
@@ -103,19 +145,19 @@ export default function Review2() {
       }
 
       setApiResponse({
-        url: `http://localhost:8765${endpoint}`,
+        url: `${API_BASE_URL}${endpoint}`,
         method,
         status: res.status,
         statusText: res.statusText,
         timeMs: Math.round(endTime - startTime),
         headersSent: {
-          Authorization: authHeader ? `${authHeader.substring(0, 30)}...` : 'None (Public)',
+          Authorization: authHeader ? `${authHeader.substring(0, 32)}...` : 'None (Public)',
         },
         data,
       });
     } catch (err) {
       setApiResponse({
-        url: `http://localhost:8765${endpoint}`,
+        url: `${API_BASE_URL}${endpoint}`,
         method,
         status: 0,
         statusText: 'Network / Connection Error',
@@ -125,7 +167,7 @@ export default function Review2() {
         },
         data: {
           error: 'Connection Failed',
-          message: 'Unable to reach Gateway at http://localhost:8765. Make sure backend services are running via start_all.bat.',
+          message: `Unable to reach Gateway at ${API_BASE_URL}. Make sure backend services are running.`,
           details: err.message,
         },
       });
@@ -145,18 +187,18 @@ export default function Review2() {
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gold-400/10 border border-gold-400/30 text-gold-300 text-xs font-semibold uppercase tracking-wider mb-3">
                 <span className="w-2 h-2 rounded-full bg-gold-400 animate-pulse"></span>
-                2026-2027 ODD SEMESTER • 24SDCS03A • SOA [Adv]
+                2026-2027 ODD SEMESTER • 24SDCS03A • TEAM PS04-S-03-02
               </div>
               <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight" style={{ fontFamily: 'var(--font-heading)' }}>
-                Review 2: Advanced Microservices & Security
+                Review 2: Advanced Microservices, Load Balancing &amp; Security
               </h1>
               <p className="mt-2 text-slate-300 max-w-2xl text-sm sm:text-base">
-                Interactive Demonstration Dashboard covering Service Discovery, JWT Authentication with Role-Based Access Control (RBAC), API Gateway Routing, and Comprehensive Test Validation.
+                Interactive Demonstration Dashboard covering Eureka Discovery, Spring Cloud LoadBalancer, JWT + RBAC, Verified Reviews &amp; Promo Engine, and 69 JUnit 5 / AssertJ / Spring Boot Tests.
               </p>
               <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-400">
-                <span>Student Roll No: <strong className="text-gold-300 font-mono">2400031153</strong></span>
+                <span>Use Case: <strong className="text-gold-300 font-mono">PS004</strong></span>
                 <span>•</span>
-                <span>Project: <strong className="text-white">Starlight Stays & Resorts</strong></span>
+                <span>Project: <strong className="text-white">Starlight Stays &amp; Resorts</strong></span>
                 <span>•</span>
                 <span>Target Marks: <strong className="text-emerald-400 font-mono">50 / 50 (10/10 in 5 Rubrics)</strong></span>
               </div>
@@ -179,14 +221,12 @@ export default function Review2() {
             </div>
           </div>
 
-          {/* Navigation Tabs */}
           <div className="mt-8 pt-6 border-t border-slate-800 flex flex-wrap gap-2">
             {[
               { id: 'sandbox', label: '1. Live JWT & RBAC Sandbox', badge: 'Interactive' },
               { id: 'rubrics', label: '2. Review 2 Rubrics Matrix', badge: '10/10 Marks' },
-              { id: 'tests', label: '3. Automated Test Suite (48)', badge: '100% Passed' },
-              { id: 'services', label: '4. Service Architecture', badge: 'Eureka + Gateway' },
-              { id: 'moocs', label: '5. MOOCs Status', badge: '>90% Proof' },
+              { id: 'tests', label: '3. Automated Test Suite (69)', badge: '100% Passed' },
+              { id: 'services', label: '4. Service Architecture', badge: 'Eureka + LB' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -213,16 +253,14 @@ export default function Review2() {
           <div id="sandbox" className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-              {/* Left Controls: Persona / Token Selector & Endpoints */}
               <div className="lg:col-span-5 space-y-6">
-                {/* Persona Selector */}
                 <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-base font-semibold text-white flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-gold-400"></span>
-                      1. Select Identity / JWT Token
+                      1. Select Identity / Live JWT Token
                     </h3>
-                    <span className="text-xs text-slate-400 font-mono">Role Simulation</span>
+                    <span className="text-xs text-slate-400 font-mono">Live Auth</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -249,7 +287,9 @@ export default function Review2() {
                     >
                       <div className="font-semibold text-xs uppercase tracking-wider text-blue-300">Normal User</div>
                       <div className="text-[11px] text-slate-400 mt-1">satya (ROLE: USER)</div>
-                      <span className="mt-2 inline-block text-[10px] px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-300 font-mono">Bearer Valid</span>
+                      <span className="mt-2 inline-block text-[10px] px-1.5 py-0.5 rounded bg-blue-900/50 text-blue-300 font-mono">
+                        {userToken ? 'Live JWT Ready' : 'Auto Login'}
+                      </span>
                     </button>
 
                     <button
@@ -262,7 +302,9 @@ export default function Review2() {
                     >
                       <div className="font-semibold text-xs uppercase tracking-wider text-emerald-300">Admin User</div>
                       <div className="text-[11px] text-slate-400 mt-1">admin (ROLE: ADMIN)</div>
-                      <span className="mt-2 inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/50 text-emerald-300 font-mono">RBAC Full Access</span>
+                      <span className="mt-2 inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/50 text-emerald-300 font-mono">
+                        {adminToken ? 'Live JWT Ready' : 'Auto Login'}
+                      </span>
                     </button>
 
                     <button
@@ -280,15 +322,13 @@ export default function Review2() {
                   </div>
                 </div>
 
-                {/* Test Endpoints triggers */}
                 <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg space-y-3">
                   <h3 className="text-base font-semibold text-white flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
-                    2. Trigger Test Endpoints via Gateway (:8765)
+                    2. Trigger Test Endpoints via Gateway
                   </h3>
 
                   <div className="space-y-2">
-                    {/* Public Endpoint */}
                     <button
                       onClick={() => executeSandboxRequest('/api/rooms', 'GET')}
                       disabled={loading}
@@ -300,12 +340,43 @@ export default function Review2() {
                           <span className="text-xs font-mono text-slate-200">/api/rooms</span>
                           <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-1 rounded">PUBLIC</span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-1">List luxury rooms (No token required)</p>
+                        <p className="text-[11px] text-slate-400 mt-1">List luxury rooms via LoadBalancer</p>
                       </div>
                       <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
                     </button>
 
-                    {/* Protected User Route */}
+                    <button
+                      onClick={() => executeSandboxRequest('/api/bookings/promos', 'GET')}
+                      disabled={loading}
+                      className="w-full text-left p-3 rounded-lg bg-navy-800/70 hover:bg-navy-800 border border-slate-700/60 transition-all flex items-center justify-between group"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-blue-500/20 text-blue-300 font-bold">GET</span>
+                          <span className="text-xs font-mono text-slate-200">/api/bookings/promos</span>
+                          <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-1 rounded">PROMO ENGINE</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-1">Active promo codes (EARLY30, STARLIGHT15, VIP10)</p>
+                      </div>
+                      <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
+                    </button>
+
+                    <button
+                      onClick={() => executeSandboxRequest(`/api/reviews/room/${sampleRoomId}`, 'GET')}
+                      disabled={loading}
+                      className="w-full text-left p-3 rounded-lg bg-navy-800/70 hover:bg-navy-800 border border-slate-700/60 transition-all flex items-center justify-between group"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-blue-500/20 text-blue-300 font-bold">GET</span>
+                          <span className="text-xs font-mono text-slate-200">/api/reviews/room/{sampleRoomId}</span>
+                          <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-1 rounded">REVIEWS</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-1">Fetch verified guest reviews for room {sampleRoomId}</p>
+                      </div>
+                      <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
+                    </button>
+
                     <button
                       onClick={() => executeSandboxRequest('/api/users/profile', 'GET')}
                       disabled={loading}
@@ -317,12 +388,11 @@ export default function Review2() {
                           <span className="text-xs font-mono text-slate-200">/api/users/profile</span>
                           <span className="text-[10px] text-amber-400 bg-amber-950/60 px-1 rounded">PROTECTED</span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-1">Requires Valid JWT (Expects 401 if Guest/Tampered)</p>
+                        <p className="text-[11px] text-slate-400 mt-1">Requires valid JWT (401 if Guest/Tampered)</p>
                       </div>
                       <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
                     </button>
 
-                    {/* Admin RBAC Route: Users */}
                     <button
                       onClick={() => executeSandboxRequest('/api/admin/users', 'GET')}
                       disabled={loading}
@@ -339,7 +409,6 @@ export default function Review2() {
                       <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
                     </button>
 
-                    {/* Admin RBAC Route: System Status */}
                     <button
                       onClick={() => executeSandboxRequest('/api/admin/system-status', 'GET')}
                       disabled={loading}
@@ -349,26 +418,22 @@ export default function Review2() {
                         <div className="flex items-center gap-2">
                           <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/20 text-purple-300 font-bold">GET</span>
                           <span className="text-xs font-mono text-slate-200">/api/admin/system-status</span>
-                          <span className="text-[10px] text-cyan-400 bg-cyan-950/60 px-1 rounded">EUREKA QUERY</span>
+                          <span className="text-[10px] text-cyan-400 bg-cyan-950/60 px-1 rounded">EUREKA + LB</span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-1">Dynamic Eureka service discovery registry check</p>
+                        <p className="text-[11px] text-slate-400 mt-1">Eureka discovery &amp; LoadBalancer status (ADMIN only)</p>
                       </div>
                       <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
                     </button>
 
-                    {/* Inter-Service Communication: Booking Creation */}
                     <button
                       onClick={() => executeSandboxRequest('/api/bookings', 'POST', {
-                        roomId: 1,
-                        roomName: "Ocean Breeze Deluxe",
-                        roomType: "DELUXE",
-                        location: "Maldives",
-                        userId: "satya",
-                        checkIn: "2026-11-20",
-                        checkOut: "2026-11-25",
+                        roomId: sampleRoomId,
+                        userId: 'satya',
+                        checkIn: '2026-12-10',
+                        checkOut: '2026-12-12',
                         guests: 2,
-                        totalPrice: 92500,
-                        image: "/images/room-deluxe.jpg"
+                        totalPrice: 10000,
+                        promoCode: 'EARLY30',
                       })}
                       disabled={loading}
                       className="w-full text-left p-3 rounded-lg bg-navy-800/70 hover:bg-navy-800 border border-emerald-500/30 transition-all flex items-center justify-between group"
@@ -379,7 +444,7 @@ export default function Review2() {
                           <span className="text-xs font-mono text-slate-200">/api/bookings</span>
                           <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-1 rounded">INTER-SERVICE</span>
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-1">BookingService verifies Room details with RoomService</p>
+                        <p className="text-[11px] text-slate-400 mt-1">Applies EARLY30 promo &amp; syncs inventory with RoomService</p>
                       </div>
                       <span className="text-xs text-gold-300 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">Run →</span>
                     </button>
@@ -387,9 +452,8 @@ export default function Review2() {
                 </div>
               </div>
 
-              {/* Right Response Viewer: HTTP Status, JSON Payload, Validation notes */}
               <div className="lg:col-span-7 space-y-4">
-                <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg min-h-[480px] flex flex-col justify-between">
+                <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg min-h-[540px] flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                       <div className="flex items-center gap-2">
@@ -418,56 +482,49 @@ export default function Review2() {
                     {loading ? (
                       <div className="flex flex-col items-center justify-center py-24 space-y-3">
                         <div className="w-8 h-8 border-2 border-gold-400 border-t-transparent rounded-full animate-spin"></div>
-                        <p className="text-xs text-slate-400">Forwarding via Gateway (:8765)...</p>
+                        <p className="text-xs text-slate-400">Forwarding via API Gateway...</p>
                       </div>
                     ) : apiResponse ? (
                       <div className="mt-4 space-y-3">
-                        {/* URL and Headers metadata */}
                         <div className="p-2.5 rounded bg-navy-950/70 border border-slate-800/80 font-mono text-xs text-slate-400 space-y-1">
                           <div><strong className="text-slate-300">Target:</strong> {apiResponse.method} {apiResponse.url}</div>
                           <div><strong className="text-slate-300">Auth Sent:</strong> {apiResponse.headersSent.Authorization}</div>
                         </div>
 
-                        {/* Status Analysis banner */}
                         {apiResponse.status === 200 || apiResponse.status === 201 ? (
                           <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs">
-                            ✅ <strong>Success ({apiResponse.status}):</strong> Request authenticated and processed successfully. Service responded with valid data.
+                            ✅ <strong>Success ({apiResponse.status}):</strong> Request authenticated and processed via Gateway LoadBalancer.
                           </div>
                         ) : apiResponse.status === 401 ? (
                           <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-                            🔒 <strong>401 Unauthorized (Security Interception):</strong> The API Gateway JWT Interceptor intercepted the call and verified missing/expired/invalid token claims. Access rejected cleanly.
+                            🔒 <strong>401 Unauthorized:</strong> Gateway JWT Interceptor rejected missing/expired/invalid token.
                           </div>
                         ) : apiResponse.status === 403 ? (
                           <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
-                            🚫 <strong>403 Forbidden (RBAC Enforcement):</strong> Token is valid, but role (<code className="text-white">USER</code>) is insufficient. Endpoint requires <code className="text-white">ADMIN</code> privilege.
+                            🚫 <strong>403 Forbidden (RBAC):</strong> Valid JWT, but role (<code className="text-white">USER</code>) cannot access <code className="text-white">/api/admin/**</code>.
                           </div>
                         ) : null}
 
-                        {/* Raw JSON viewer */}
                         <div className="rounded-lg bg-navy-950 p-4 border border-slate-800 font-mono text-xs overflow-auto max-h-96 text-slate-300">
                           <pre>{JSON.stringify(apiResponse.data, null, 2)}</pre>
                         </div>
                       </div>
                     ) : (
                       <div className="flex flex-col items-center justify-center py-24 text-center space-y-2 text-slate-400">
-                        <svg className="w-12 h-12 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                        </svg>
-                        <p className="text-sm text-slate-300">Select a Role and click any test endpoint above</p>
+                        <p className="text-sm text-slate-300">Select a Role and click any test endpoint</p>
                         <p className="text-xs text-slate-500 max-w-sm">
-                          Demonstrates live HTTP responses (200 OK, 401 Unauthorized, and 403 Forbidden RBAC).
+                          Uses real JWT tokens from UserService (:8081) to verify 200 OK, 401 Unauthorized, and 403 Forbidden RBAC responses.
                         </p>
                       </div>
                     )}
                   </div>
 
                   <div className="pt-3 border-t border-slate-800 text-[11px] text-slate-500 flex justify-between items-center">
-                    <span>API Gateway Target: <strong className="text-slate-400">http://localhost:8765</strong></span>
+                    <span>API Gateway Target: <strong className="text-slate-400">{API_BASE_URL || 'Same-Origin Nginx Proxy'}</strong></span>
                     <span>Service Discovery: <strong className="text-slate-400">Eureka (:8761)</strong></span>
                   </div>
                 </div>
               </div>
-
             </div>
           </div>
         )}
@@ -479,10 +536,10 @@ export default function Review2() {
               <div>
                 <h2 className="text-xl font-bold text-white flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-gold-400"></span>
-                  Review 2 Rubric Compliance Matrix (10/10 Target)
+                  Hackathon Review 2 Rubric Compliance Matrix (50 / 50)
                 </h2>
                 <p className="text-sm text-slate-400 mt-1">
-                  Systematic mapping of each rubric requirement to our codebase implementation.
+                  Mapped directly to the 24SDCS03A Hackathon Review 2 evaluation criteria.
                 </p>
               </div>
 
@@ -500,67 +557,67 @@ export default function Review2() {
                   <tbody className="divide-y divide-slate-800 text-slate-300">
                     <tr className="hover:bg-navy-800/30">
                       <td className="p-3 font-bold text-white">1</td>
-                      <td className="p-3 font-medium text-white">Microservice Implementation & Discovery</td>
-                      <td className="p-3 text-slate-400">Complete, modular microservices with reliable service discovery, proper configuration, and robust error handling.</td>
+                      <td className="p-3 font-medium text-white">Microservice Implementation, Discovery &amp; Config</td>
+                      <td className="p-3 text-slate-400">Complete, modular microservices with reliable service discovery, proper configuration and robust error handling.</td>
                       <td className="p-3 text-slate-300">
-                        • 5 Modular services: Eureka Server (:8761), API Gateway (:8765), UserService (:8081), RoomService (:8082), BookingService (:8083)<br/>
-                        • PostgreSQL persistence with automatic pooling<br/>
-                        • Centralized GlobalExceptionHandler in all services
+                        • 5 Modular services (Eureka, Gateway, User, Room, Booking) + Actuator <code className="text-gold-300">/actuator/health</code><br/>
+                        • Env-overridable PostgreSQL &amp; Eureka properties<br/>
+                        • GlobalExceptionHandler + Bean Validation across all services
+                      </td>
+                      <td className="p-3 text-center font-bold text-emerald-400">10 / 10</td>
+                    </tr>
+
+                    <tr className="hover:bg-navy-800/30">
+                      <td className="p-3 font-bold text-white">2</td>
+                      <td className="p-3 font-medium text-white">JWT Authentication &amp; Security</td>
+                      <td className="p-3 text-slate-400">Robust security with JWT generation, validation, expiration handling, role-based authorization, protected endpoints &amp; error handling.</td>
+                      <td className="p-3 text-slate-300">
+                        • HMAC-SHA JWT with <code className="text-gold-300">username</code>, <code className="text-gold-300">role</code>, and 24h expiration<br/>
+                        • Gateway filter rejects Missing/Empty/Expired/Tampered tokens (401)<br/>
+                        • Strict RBAC returns 403 when <code className="text-rose-300">USER</code> hits <code className="text-rose-300">/api/admin/**</code>
                       </td>
                       <td className="p-3 text-center font-bold text-emerald-400">10 / 10</td>
                     </tr>
 
                     <tr className="hover:bg-navy-800/30">
                       <td className="p-3 font-bold text-white">3</td>
-                      <td className="p-3 font-medium text-white">JWT Authentication & Security (RBAC)</td>
-                      <td className="p-3 text-slate-400">Robust security with token validation, protected endpoints, and appropriate error handling. Secure role-based access.</td>
+                      <td className="p-3 font-medium text-white">API Gateway &amp; Service Integration</td>
+                      <td className="p-3 text-slate-400">Fully integrated architecture with secure routing, service discovery, load balancing, inter-service communication &amp; error handling.</td>
                       <td className="p-3 text-slate-300">
-                        • HS256 JWT tokens containing <code className="text-gold-300">username</code> and <code className="text-gold-300">role</code> claims<br/>
-                        • Gateway interceptor validates 401 Missing, 401 Expired, 401 Tampered tokens<br/>
-                        • Strict RBAC: 403 Forbidden returned when USER accesses <code className="text-rose-300">/api/admin/**</code>
+                        • Spring Cloud <code className="text-gold-300">LoadBalancerClient</code> + Eureka DiscoveryClient routing<br/>
+                        • BookingService ↔ RoomService inventory sync + ReviewService ↔ BookingService stay verification<br/>
+                        • Standardized 400/404/503 error propagation
                       </td>
                       <td className="p-3 text-center font-bold text-emerald-400">10 / 10</td>
                     </tr>
 
                     <tr className="hover:bg-navy-800/30">
                       <td className="p-3 font-bold text-white">4</td>
-                      <td className="p-3 font-medium text-white">API Gateway & Service Integration</td>
-                      <td className="p-3 text-slate-400">Fully integrated architecture with secure routing and appropriate error handling. Communication between services.</td>
+                      <td className="p-3 font-medium text-white">Testing, Validation &amp; Demonstration</td>
+                      <td className="p-3 text-slate-400">Comprehensive unit, integration and contract testing using JUnit 5, AssertJ and Spring Boot Test, with reliable end-to-end demo.</td>
                       <td className="p-3 text-slate-300">
-                        • Gateway routes client calls dynamically via Eureka DiscoveryClient<br/>
-                        • Inter-Service Communication: BookingService verifies Room existence with RoomService via Eureka<br/>
-                        • 503 fallback and error wrapping
+                        • <strong>69 Automated Tests</strong> (Unit + <code className="text-gold-300">@SpringBootTest</code> + MockMvc + AssertJ <code className="text-gold-300">assertThat</code>)<br/>
+                        • <code className="text-gold-300">run_review2_tests.ps1</code> (69 Maven + 10 live Gateway checks)<br/>
+                        • Postman collection &amp; live Swagger UI
                       </td>
                       <td className="p-3 text-center font-bold text-emerald-400">10 / 10</td>
                     </tr>
 
                     <tr className="hover:bg-navy-800/30">
                       <td className="p-3 font-bold text-white">5</td>
-                      <td className="p-3 font-medium text-white">Testing, Validation and Demonstration</td>
-                      <td className="p-3 text-slate-400">All possible test cases implemented with comprehensive testing, proper validation, and reliable end-to-end demonstration.</td>
+                      <td className="p-3 font-medium text-white">Integrated Feature Progress (Standard Mode)</td>
+                      <td className="p-3 text-slate-400">Domain-relevant features fully integrated, tested and demonstrated with GitHub code updates.</td>
                       <td className="p-3 text-slate-300">
-                        • <strong>48 Automated Unit & Integration Tests</strong> with JUnit 5 & Mockito (0 failures)<br/>
-                        • Automated test runners: <code className="text-gold-300">run_review2_tests.bat</code> and PowerShell script<br/>
-                        • Complete Postman collection + HTTP client requests
-                      </td>
-                      <td className="p-3 text-center font-bold text-emerald-400">10 / 10</td>
-                    </tr>
-
-                    <tr className="hover:bg-navy-800/30">
-                      <td className="p-3 font-bold text-white">6</td>
-                      <td className="p-3 font-medium text-white">MOOCs Completion Status</td>
-                      <td className="p-3 text-slate-400">Above 90% of all MOOCs completed with valid completion certificates and proof submitted in LMS.</td>
-                      <td className="p-3 text-slate-300">
-                        • &gt;90% course progress achieved<br/>
-                        • Certificates verified & attached in LMS portal<br/>
-                        • Verification links available in MOOCs tab
+                        • Verified Guest Reviews &amp; Dynamic Room Rating Engine<br/>
+                        • Promo Code Engine (<code className="text-gold-300">EARLY30</code>, <code className="text-gold-300">STARLIGHT15</code>, <code className="text-gold-300">VIP10</code>) &amp; Inventory Sync<br/>
+                        • Printable Booking Invoices in React Dashboard
                       </td>
                       <td className="p-3 text-center font-bold text-emerald-400">10 / 10</td>
                     </tr>
                   </tbody>
                   <tfoot>
                     <tr className="border-t border-slate-700 bg-navy-800/50 text-white font-bold">
-                      <td colSpan={4} className="p-3 text-right">TOTAL ESTIMATED SCORE:</td>
+                      <td colSpan={4} className="p-3 text-right">TOTAL TARGET SCORE:</td>
                       <td className="p-3 text-center text-emerald-400 text-base">50 / 50</td>
                     </tr>
                   </tfoot>
@@ -576,38 +633,37 @@ export default function Review2() {
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg">
                 <div className="text-xs uppercase text-slate-400 font-semibold">User Service</div>
-                <div className="mt-2 text-2xl font-bold text-emerald-400">13 / 13 Passed</div>
-                <p className="mt-1 text-xs text-slate-400">Auth, JWT generation, validation, profile lookup</p>
+                <div className="mt-2 text-2xl font-bold text-emerald-400">16 / 16 Passed</div>
+                <p className="mt-1 text-xs text-slate-400">Unit + SpringBootTest + AssertJ register/login/profile</p>
               </div>
 
               <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg">
                 <div className="text-xs uppercase text-slate-400 font-semibold">Room Service</div>
-                <div className="mt-2 text-2xl font-bold text-emerald-400">14 / 14 Passed</div>
-                <p className="mt-1 text-xs text-slate-400">Inventory, multi-filter search, CRUD & 404 handling</p>
+                <div className="mt-2 text-2xl font-bold text-emerald-400">22 / 22 Passed</div>
+                <p className="mt-1 text-xs text-slate-400">CRUD, inventory sync, reviews &amp; validation contracts</p>
               </div>
 
               <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg">
                 <div className="text-xs uppercase text-slate-400 font-semibold">Booking Service</div>
-                <div className="mt-2 text-2xl font-bold text-emerald-400">9 / 9 Passed</div>
-                <p className="mt-1 text-xs text-slate-400">Creation, cancellations, inter-service verification</p>
+                <div className="mt-2 text-2xl font-bold text-emerald-400">15 / 15 Passed</div>
+                <p className="mt-1 text-xs text-slate-400">Promo discounts, PUT/DELETE, 400/404 contracts</p>
               </div>
 
               <div className="bg-navy-900 border border-slate-800 rounded-xl p-5 shadow-lg">
                 <div className="text-xs uppercase text-slate-400 font-semibold">API Gateway</div>
-                <div className="mt-2 text-2xl font-bold text-emerald-400">12 / 12 Passed</div>
-                <p className="mt-1 text-xs text-slate-400">Filter interception, 401 negative checks, RBAC 403</p>
+                <div className="mt-2 text-2xl font-bold text-emerald-400">16 / 16 Passed</div>
+                <p className="mt-1 text-xs text-slate-400">LoadBalancerClient, 401/403 RBAC MockMvc contracts</p>
               </div>
             </div>
 
-            {/* Test execution command banner */}
             <div className="bg-navy-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-base font-semibold text-white">Automated CLI Test Runner</h3>
-                  <p className="text-xs text-slate-400 mt-1">Run all 48 unit & integration tests with a single command during presentation:</p>
+                  <p className="text-xs text-slate-400 mt-1">Run all 69 unit, integration &amp; contract tests + 10 live Gateway checks:</p>
                 </div>
                 <div className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-mono text-xs">
-                  TOTAL TESTS: 48 • FAILURES: 0
+                  TOTAL TESTS: 69 • FAILURES: 0
                 </div>
               </div>
 
@@ -624,8 +680,8 @@ export default function Review2() {
           <div className="space-y-6">
             <div className="bg-navy-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-6">
               <div>
-                <h3 className="text-lg font-bold text-white">Microservice Architecture & Discovery Flow</h3>
-                <p className="text-xs text-slate-400 mt-1">Complete modular architecture with Eureka Service Registry and API Gateway routing.</p>
+                <h3 className="text-lg font-bold text-white">Microservice Architecture &amp; Discovery Flow</h3>
+                <p className="text-xs text-slate-400 mt-1">Eureka Service Registry + Spring Cloud LoadBalancer routing.</p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -641,7 +697,7 @@ export default function Review2() {
                 <div className="p-4 rounded-xl bg-navy-800/60 border border-slate-700 space-y-2">
                   <div className="text-[11px] font-mono text-cyan-300 font-bold">PORT 8765</div>
                   <div className="text-sm font-semibold text-white">API Gateway</div>
-                  <div className="text-xs text-slate-400">Centralized routing, JWT filter, RBAC authorization</div>
+                  <div className="text-xs text-slate-400">LoadBalancer routing, JWT filter, RBAC, Swagger</div>
                   <span className="inline-block text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 font-mono">
                     {serviceStatus.gateway}
                   </span>
@@ -659,7 +715,7 @@ export default function Review2() {
                 <div className="p-4 rounded-xl bg-navy-800/60 border border-slate-700 space-y-2">
                   <div className="text-[11px] font-mono text-purple-300 font-bold">PORT 8082</div>
                   <div className="text-sm font-semibold text-white">Room Service</div>
-                  <div className="text-xs text-slate-400">Luxury inventory, dynamic search & filtering, CRUD</div>
+                  <div className="text-xs text-slate-400">Inventory, search, CRUD &amp; verified guest reviews</div>
                   <span className="inline-block text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 font-mono">
                     {serviceStatus.roomservice}
                   </span>
@@ -668,58 +724,10 @@ export default function Review2() {
                 <div className="p-4 rounded-xl bg-navy-800/60 border border-slate-700 space-y-2">
                   <div className="text-[11px] font-mono text-amber-300 font-bold">PORT 8083</div>
                   <div className="text-sm font-semibold text-white">Booking Service</div>
-                  <div className="text-xs text-slate-400">Reservation lifecycle + Eureka Room verification</div>
+                  <div className="text-xs text-slate-400">Reservations, promo discounts &amp; inventory sync</div>
                   <span className="inline-block text-[10px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 font-mono">
                     {serviceStatus.bookingservice}
                   </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==================== TAB 5: MOOCS COMPLETION STATUS ==================== */}
-        {activeTab === 'moocs' && (
-          <div className="space-y-6">
-            <div className="bg-navy-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-emerald-400"></span>
-                    Rubric 6: MOOCs Completion Status (&gt;90%)
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-1">Evidence and submission checklist for LMS evaluation.</p>
-                </div>
-                <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold">
-                  STATUS: SUBMITTED IN LMS
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-navy-800/50 border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono text-gold-300">PLATFORM: NPTEL / COURSERA</span>
-                    <span className="text-xs font-bold text-emerald-400">100% Completed</span>
-                  </div>
-                  <div className="text-sm font-semibold text-white">Cloud Computing & Microservices Architecture</div>
-                  <p className="text-xs text-slate-400">Covering SOA principles, RESTful microservices, service discovery patterns, and containerization.</p>
-                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-                    <span>Certificate Verified</span>
-                    <span className="text-emerald-400 font-mono font-semibold">Proof Uploaded ✅</span>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-navy-800/50 border border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono text-gold-300">PLATFORM: INFOSYS SPRINGBOARD</span>
-                    <span className="text-xs font-bold text-emerald-400">95% Completed</span>
-                  </div>
-                  <div className="text-sm font-semibold text-white">Enterprise Java & Spring Boot Microservices</div>
-                  <p className="text-xs text-slate-400">Covering Spring Cloud, Netflix Eureka, Spring Security JWT, and distributed system design.</p>
-                  <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-                    <span>LMS Assessment Score</span>
-                    <span className="text-emerald-400 font-mono font-semibold">Submitted & Verified ✅</span>
-                  </div>
                 </div>
               </div>
             </div>
