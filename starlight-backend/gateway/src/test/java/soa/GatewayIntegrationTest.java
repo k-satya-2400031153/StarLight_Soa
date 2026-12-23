@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
@@ -19,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 public class GatewayIntegrationTest {
 
     @Autowired
@@ -78,5 +80,20 @@ public class GatewayIntegrationTest {
         );
         assertThat(statusMap.get("eurekaStatus")).isEqualTo("CONNECTED");
         assertThat(statusMap).containsKey("loadBalancerEnabled");
+    }
+
+    @Test
+    @DisplayName("[Observability] X-Correlation-ID echoes end-to-end and Actuator Prometheus endpoint is exposed")
+    void correlationIdAndPrometheusEndpoint() throws Exception {
+        MvcResult res = mockMvc.perform(get("/actuator/health")
+                        .header("X-Correlation-ID", "trace-gw-999"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(res.getResponse().getHeader("X-Correlation-ID")).isEqualTo("trace-gw-999");
+
+        MvcResult prom = mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(prom.getResponse().getContentAsString()).contains("jvm_memory_used_bytes");
     }
 }

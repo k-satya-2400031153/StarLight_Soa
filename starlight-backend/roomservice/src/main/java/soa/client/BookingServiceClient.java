@@ -4,6 +4,7 @@ import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
@@ -49,10 +50,12 @@ public class BookingServiceClient {
         if (baseUrl == null || username == null || username.isBlank()) {
             return false;
         }
-        List<?> bookings = restClient.get()
-                .uri(baseUrl + "/api/bookings/user/" + username)
-                .retrieve()
-                .body(List.class);
+        var req = restClient.get().uri(baseUrl + "/api/bookings/user/" + username);
+        String cid = MDC.get("correlationId");
+        if (cid != null && !cid.isBlank()) {
+            req.header("X-Correlation-ID", cid);
+        }
+        List<?> bookings = req.retrieve().body(List.class);
         if (bookings == null) return false;
         for (Object item : bookings) {
             if (item instanceof Map<?, ?> map) {

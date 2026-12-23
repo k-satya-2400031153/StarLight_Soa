@@ -1,180 +1,132 @@
-# Starlight Stays — Multi-Property Hospitality Reservation & Management System
+# StarLight Stays — High-Concurrency Distributed Hospitality & Local ONNX ML Platform
 
-**Course:** 24SDCS03A – SOA Programming and Microservices  
-**Use Case:** PS004 – Multi-Property Hospitality Reservation & Management System  
-**Team:** PS04-S-03-02  
-
-Starlight Stays is a full-stack microservices hospitality platform built with **Spring Boot 3.4.1**, **Spring Cloud Netflix Eureka**, **Spring Cloud LoadBalancer**, **JWT + RBAC**, **PostgreSQL**, **Springdoc OpenAPI (Swagger UI)**, **Docker**, **Terraform (IaC)**, and a **React + Vite + Tailwind CSS** frontend.
+A production-grade, **12306-inspired** polyglot microservices platform built with **Java 21 / Spring Boot 3.4.1**, **Netflix Eureka**, **Redis 7 (Cache-Aside, Lua Token Bucket, Idempotency, Redis Streams)**, **Resilience4j**, **PostgreSQL 16**, **FastAPI + ONNX Runtime (CPU)** powered by models trained locally on an **NVIDIA RTX 4050**, **React 19 + Vite + Tailwind CSS**, **Prometheus + Grafana**, **k6**, **Docker Compose**, and **Terraform (Azure & AWS)**.
 
 ---
 
-## 🌐 Live Deployment (Microsoft Azure — Terraform + Docker)
-
-| What | URL |
-| --- | --- |
-| **Website (Frontend)** | http://172.198.63.19 |
-| **Swagger UI (via Nginx)** | http://172.198.63.19/swagger-ui/index.html |
-| **Gateway Swagger UI** | http://172.198.63.19:8765/swagger-ui/index.html |
-| **Eureka Dashboard** | http://172.198.63.19:8761 |
-| **Gateway Health** | http://172.198.63.19:8765/actuator/health |
-| **DNS name** | `starlight-11wuyl.indiasouthcentral.cloudapp.azure.com` |
-| **GitHub** | https://github.com/k-satya-2400031153/StarLight_Soa |
-
-- **Cloud:** Azure for Students, region `indiasouthcentral`, VM `Standard_B2ms` (2 vCPU / 8 GB), Ubuntu 22.04.
-- **Infrastructure as Code:** `terraform-azure/` creates the Resource Group, VNet, Subnet, NSG, Static Public IP + DNS label, NIC and VM.
-- **Runtime:** the VM's cloud-init installs Docker, clones this repo, and runs `docker compose up -d --build`, which starts 7 containers (Postgres, Eureka, User, Room, Booking, Gateway, Frontend/Nginx).
-
-**Demo accounts:** `admin / admin123` (ADMIN) · `satya / pass123` (USER)
+## System Architecture
 
 ```mermaid
 flowchart LR
-  U["Browser"] --> N["Nginx Frontend :80"]
-  N -->|"/api, /swagger-ui"| G["API Gateway :8765 (JWT + RBAC)"]
-  G --> E["Eureka :8761"]
+  U["Browser / k6"] --> N["Nginx + React SPA :80"]
+  N -->|"/api, /swagger-ui"| G["API Gateway :8765\n(CorrelationID • Redis TokenBucket 429 • JWT + RBAC)"]
+  G --> E["Eureka Server :8761"]
+  G --> R[("Redis 7 :6379\nCache • RateLimit • Idempotency • Streams")]
   G --> US["User Service :8081"]
-  G --> RS["Room Service :8082"]
-  G --> BS["Booking Service :8083"]
-  BS -->|"LoadBalancer"| RS
-  RS -->|"verify stay"| BS
-  US --> DB[("PostgreSQL")]
-  RS --> DB
-  BS --> DB
+  G --> RS["Room Service :8082\n(@Version Optimistic Lock • Cache-Aside)"]
+  G --> BS["Booking Service :8083\n(Idempotency-Key • Resilience4j • Streams)"]
+  G -->|"/api/ml/**"| ML["ML Service :8084\n(FastAPI + ONNX CPU)"]
+  BS -->|"Resilience4j CB"| RS
+  BS -->|"500ms CB Fallback"| ML
+  RS -->|"Resilience4j CB"| BS
+  RS -->|"@Async NLP"| ML
+  BS <-->|"XADD / XREADGROUP"| R
+  RS <-->|"O(1) Versioned Cache"| R
+  US --> PG[("PostgreSQL 16 :5432")]
+  RS --> PG
+  BS --> PG
+  P["Prometheus :9090"] -.->|"scrape /actuator/prometheus & /metrics"| G
+  P -.-> RS
+  P -.-> BS
+  P -.-> ML
+  GF["Grafana :3000"] --> P
 ```
 
 ---
 
-## Architecture & Microservices
+## Quick Start (One-Command Docker Compose)
 
-| Service | Eureka Name | Port | Key Capabilities |
-| --- | --- | --- | --- |
-| Eureka Server | `EUREKA-SERVER` | `8761` | Service registry, discovery & Actuator health |
-| API Gateway | `GATEWAY` | `8765` | `LoadBalancerClient` routing, JWT auth filter, RBAC, CORS, aggregated Swagger UI |
-| User Service | `USER-SERVICE` | `8081` | Registration, login, JWT issuance, profiles |
-| Room Service | `ROOM-SERVICE` | `8082` | Property catalog, search, admin CRUD, live inventory sync, guest reviews & rating engine |
-| Booking Service | `BOOKING-SERVICE` | `8083` | Reservations, promo discounts (`EARLY30`, `STARLIGHT15`, `VIP10`), room inventory sync, updates & cancellation |
-| Frontend App | — | `5173` (dev) / `80` (Docker) | React + Vite UI, interactive guest reviews, promo checkout, printable booking receipts, `/review2` dashboard |
-
----
-
-## Key Features Integrated End-to-End
-
-1. **Spring Cloud LoadBalancer + Service Discovery:** API Gateway (`GatewayService`) and inter-service calls (`BookingService` ↔ `RoomService`, `ReviewService` ↔ `BookingService`) resolve targets via `LoadBalancerClient` with `DiscoveryClient` fallback.
-2. **Verified Guest Reviews & Dynamic Room Rating Engine:** Authenticated guests submit 1–5 star reviews (`POST /api/reviews`), `ROOM-SERVICE` verifies stay history with `BOOKING-SERVICE`, marks `verifiedStay`, and recalculates `Room.rating` & `Room.reviewCount` transactionally.
-3. **Promo Code Pricing Engine & Real-Time Inventory Sync:** Applying `EARLY30` (30%), `STARLIGHT15` (15%), or `VIP10` (10%) computes server-side discounts, reserves room inventory (`roomsLeft - 1`) via `ROOM-SERVICE`, and restores availability on cancellation. Rooms with stock ≥ 100000 are treated as **unlimited** (never sell out); seeded rooms use `999999`.
-4. **Printable Booking Invoices & Cloud-Ready Env Config:** Guests can view and print booking receipts from `/dashboard`, and all services support environment variables + `/actuator/health`.
-5. **Easy Booking API:** Only `roomId` and `username` are required. The server fills in missing dates (check-in tomorrow, 1 night), guests (1), and price (room rate × nights, then promo discount). Both field styles are accepted: `userId`/`checkIn`/`checkOut` and `username`/`checkInDate`/`checkOutDate`.
-
-```json
-POST /api/bookings   (Authorization: Bearer <token>)
-{ "username": "satya", "roomId": 1, "promoCode": "STARLIGHT15" }
-```
-
----
-
-## Quick URLs (Local)
-
-- **Frontend:** `http://localhost:5173`
-- **Centralized Swagger UI (Gateway):** `http://localhost:8765/swagger-ui/index.html`
-- **Eureka Dashboard:** `http://localhost:8761`
-- **Actuator Health:** `http://localhost:8765/actuator/health`
-
----
-
-## API Endpoints (via Gateway `:8765`)
-
-### Public Endpoints
-- `POST /api/auth/register` / `POST /api/auth/login`
-- `GET /api/rooms`, `GET /api/rooms/search`, `GET /api/rooms/{id}`
-- `GET /api/reviews/room/{roomId}`
-- `GET /api/bookings/promos`
-
-### Authenticated User Endpoints (`Authorization: Bearer <token>`)
-- `GET /api/users/profile`
-- `POST /api/bookings`, `GET /api/bookings/user/{userId}`, `PUT /api/bookings/{id}`, `DELETE /api/bookings/{id}`
-- `POST /api/reviews`, `DELETE /api/reviews/{id}`
-
-### Admin Endpoints (`ADMIN` role required)
-- `GET /api/admin/users`, `GET /api/admin/bookings`, `GET /api/admin/system-status`
-- `POST /api/admin/rooms`, `PUT /api/admin/rooms/{id}`, `DELETE /api/admin/rooms/{id}`
-
----
-
-## Running Locally
-
-```bat
-start_all.bat
-```
-
-## Automated Unit, Integration & Contract Testing (JUnit 5 + AssertJ + Spring Boot Test)
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\run_review2_tests.ps1
-```
-
-Each service can also be tested on its own with `mvnw test` (Mockito unit tests, `@SpringBootTest` + `MockMvc` integration tests, and JSON error-contract tests).
-
-| Service | Tests passing |
-| --- | --- |
-| Gateway | 16 |
-| User Service | 16 |
-| Room Service | 22 |
-| Booking Service | 16 |
-| **Total** | **70** |
-
----
-
-## Docker & Terraform Cloud Deployment
-
-### Docker Compose (Full 7-Container Stack)
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
-- Frontend (Nginx + `/api` proxy): `http://localhost`
-- API Gateway / Swagger: `http://localhost:8765/swagger-ui/index.html`
-- Eureka Dashboard: `http://localhost:8761`
 
-### Terraform IaC — Azure for Students (`terraform-azure/`)
-Provisions an Azure Resource Group, VNet, Subnet, NSG (`80`, `8765`, `8761`, `22`), Public IP + DNS, and Ubuntu VM (default region `indiasouthcentral`) that configures 2 GB swap, installs Docker, and runs `docker compose up -d --build`:
-```bash
-az login
-cd terraform-azure
-terraform init
-terraform apply -auto-approve -var="vm_size=Standard_B2ms"
-terraform output        # prints frontend_url, swagger_ui_url, eureka_dashboard_url
-```
-> Azure for Students allows only 3 Public IPs per region and restricts regions by policy. Pick an allowed region with free quota using `-var="location=<region>"`.
+| Service | URL | Key Capabilities |
+| --- | --- | --- |
+| **Frontend (Nginx + React)** | http://localhost | AI Dynamic Price badges, Idempotent Checkout, Aspect-Rated Reviews, Admin Risk Console |
+| **Centralized Swagger UI** | http://localhost/swagger-ui/index.html | Aggregated OpenAPI specs for Gateway, User, Room & Booking |
+| **API Gateway** | http://localhost:8765 | Redis Lua Token-Bucket Rate Limiter (`429`), JWT/RBAC, LoadBalancer, `X-Correlation-ID` |
+| **Eureka Dashboard** | http://localhost:8761 | Service Discovery (`USER`, `ROOM`, `BOOKING`, `GATEWAY`, `ML-SERVICE`) |
+| **ML Service (FastAPI + ONNX)** | http://localhost:8084/docs | CPU-only ONNX Dynamic Pricing, Cancellation Risk & Aspect Review NLP (`/health`, `/metrics`) |
+| **Prometheus** | http://localhost:9090 | Scrapes Micrometer metrics from all 5 Java services + FastAPI `ml-service` |
+| **Grafana** | http://localhost:3000 | Pre-provisioned `StarLight SOA Overview` dashboard (`admin / admin`) |
 
-**Redeploy after a code change** (no need to recreate the VM):
-```bash
-az vm run-command invoke -g starlight-soa-rg -n starlight-soa-vm --command-id RunShellScript \
-  --scripts "cd /opt/starlight && git pull && docker compose up -d --build"
-```
-
-**Tear down** (stops credit usage):
-```bash
-terraform destroy -auto-approve      # or: az group delete -n starlight-soa-rg --yes
-```
-
-### Terraform IaC — AWS (`terraform/`)
-Provisions an AWS VPC, Internet Gateway, Public Subnet, Security Group (`80`, `8765`, `8761`, `22`), and EC2 host that installs Docker & launches the entire `docker-compose.yml` stack automatically:
-```bash
-cd terraform
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform plan
-terraform apply
-```
-
+**Demo Accounts:** `admin / admin123` (`ADMIN`) · `satya / pass123` (`USER`)
 
 ---
 
-## 👥 Team Contributions (PS04-S-03-02)
+## Core Distributed Systems Capabilities
 
-> Fill in each member's name and what they built (used for the individual viva).
+1. **Zero-Overselling Inventory (`@Version` Optimistic Locking):** `Room` uses JPA `@Version` with `RoomInventoryTxHelper` (`Propagation.REQUIRES_NEW` + `saveAndFlush`) and bounded retry (5 attempts + jitter) in `RoomService`. Verified by `RoomConcurrencyIntegrationTest`: **20 parallel threads competing for the last 1 room → strictly 1 × `201 Created`, 19 × `409 Conflict`, final `roomsLeft = 0`**.
+2. **Idempotent Checkout (`Idempotency-Key`):** `IdempotencyService` stores completed responses in Redis (`TTL = 24h`) with a `SET NX` in-flight lock and payload fingerprint check (replays identical retries without double-booking or double stock decrement; rejects mismatched payload reuse with `400`).
+3. **Cache-Aside + Anti-Stampede Jitter + O(1) Invalidation:** `RoomCacheService` caches multi-filter room searches with randomized TTL (`60s + 0..20s`) and invalidates all search permutations in O(1) via `INCR rooms:cache:ver` after DB commit (no blocking `KEYS *`).
+4. **Atomic Redis Token-Bucket Rate Limiting:** `RateLimiterInterceptor` runs a single-round-trip Redis Lua script ahead of `JwtAuthFilter`, returning `HTTP 429 Too Many Requests` with `Retry-After`, `X-RateLimit-Limit`, and `X-RateLimit-Remaining`.
+5. **Async Event-Driven Audit & Demand Analytics (Redis Streams):** `BookingEventPublisher` publishes post-commit `BOOKING_CREATED` / `BOOKING_CANCELLED` events to `starlight:booking-events`; `BookingEventConsumer` (`starlight-audit-group`) persists idempotent `BookingAuditLog` records and serves `/api/admin/analytics/demand`.
+6. **Fault Tolerance (Resilience4j) & End-to-End Tracing:** Circuit Breakers, Retries (idempotent reads only; business `409`/`400` excluded via `ignore-exceptions`), and `500ms` ML timeouts ensure graceful degradation to base DB pricing if `ml-service` stops. `X-Correlation-ID` propagates across Gateway → Java services → FastAPI logs.
 
-| Member | Roll No. | Contribution |
+---
+
+## Locally Trained AI Models & Measured Benchmarks
+
+Models were trained locally on an **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM, CUDA FP16)** and exported to **CPU-only ONNX Runtime** (`ml-training/run_all.ps1`).  
+*Dataset provenance logged explicitly by `ml-training/data_loader.py`: **`[DATA_SOURCE: SYNTHETIC]`** (schema-matched 25,000 bookings + 4,000 multi-aspect reviews; run `ml-training/download_data.ps1` with Kaggle credentials and re-run `ml-training/run_all.ps1` to train on real Kaggle CSVs).*
+
+### Model Quality Metrics (`ml-training/reports/metrics.json`)
+
+| Model | Architecture | Primary Metrics | ONNX Size | Parity Drift |
+| --- | --- | --- | ---: | ---: |
+| **Cancellation Risk Classifier** | LightGBM (`scale_pos_weight` balanced) | **ROC-AUC: `0.7501`** · F1: `0.5813` · Precision: `0.5512` · Recall: `0.6149` | 488.0 KB | `0.000000` |
+| **Dynamic Pricing Regressor** | LightGBM Regressor | **RMSE: `0.0256`** · MAE: `0.0202` · **R²: `0.9443`** | 487.8 KB | `0.000000` |
+| **Aspect Review Analyzer** | `distilbert-base-uncased` (FP16 AMP, **1,314 MB peak VRAM**) | **Aspect MAE: `0.2654`** · RMSE: `0.3247` · **Spam F1: `1.0000`** · Spam AUC: `1.0000` | 63.7 MB (INT8) / 253.3 MB (FP32) | `0.00000` (FP32) |
+
+### Measured Inference Latency (`ml-training/reports/benchmarks.md`, AMD 16-core CPU & RTX 4050)
+
+| Task | Runtime | p50 (ms) | p95 (ms) | Throughput (req/s) | Artifact Size | Memory / VRAM |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Aspect Review NLP | PyTorch FP32 (CPU) | 59.59 | 60.94 | 16.8 | 253.2 MB | 1249 MB RAM |
+| Aspect Review NLP | PyTorch FP16 (RTX 4050 GPU) | 10.14 | 11.73 | 98.9 | 253.2 MB | 356 MB VRAM |
+| Aspect Review NLP | ONNX Runtime FP32 (CPU) | 48.06 | 49.12 | 21.0 | 253.3 MB | 1936 MB RAM |
+| Aspect Review NLP | **ONNX Runtime INT8 (CPU)** | **30.60** | **31.91** | **32.8** | **63.7 MB (-74.9%)** | 2020 MB RAM |
+| Dynamic Pricing | LightGBM Native (CPU) | 0.067 | 0.098 | 14,224 | 650.7 KB | — |
+| Dynamic Pricing | **ONNX Runtime (CPU)** | **0.028** | **0.040** | **26,245** | **487.8 KB** | — |
+| Cancellation Risk | LightGBM Native (CPU) | 0.068 | 0.122 | 12,179 | 735.6 KB | — |
+| Cancellation Risk | **ONNX Runtime (CPU)** | **0.040** | **0.056** | **23,853** | **488.0 KB** | — |
+
+---
+
+## Automated Tests & Load Testing (`k6`)
+
+### Automated Test Suites (Verified Locally)
+| Suite | Command | Status |
 | --- | --- | --- |
-| | | |
-| | | |
-| | | |
+| Gateway (JWT, RBAC, LoadBalancer, Rate Limiter 429, CorrelationID & Prometheus) | `cd starlight-backend/gateway && mvnw.cmd test` | **18 / 18 PASS** |
+| User Service (Auth, JWT, Integration) | `cd starlight-backend/userservice && mvnw.cmd test` | **16 / 16 PASS** |
+| Room Service (CRUD, Cache-Aside, Reviews, 20-Thread Concurrency) | `cd starlight-backend/roomservice && mvnw.cmd test` | **24 / 24 PASS** |
+| Booking Service (Promos, Idempotency, Async Audit, ML 500ms Fallback) | `cd starlight-backend/bookingservice && mvnw.cmd test` | **19 / 19 PASS** |
+| FastAPI ONNX `ml-service` (Pricing, Risk, NLP, Spam, 422, Metrics) | `pytest -v ml-service/tests/test_ml_service.py` | **5 / 5 PASS** |
+| React Frontend Production Build | `cd starlight-frontend && npm run build` | **PASS** |
+
+### Load Test Benchmarks (`load-tests/`)
+*Note: Docker Desktop and `k6` were not installed on the build host, so no load-test numbers are fabricated below. Run on any Docker + `k6` host to populate measured values:*
+
+| Scenario | Command | Target Assertion | Measured Result |
+| --- | --- | --- | --- |
+| Room Search Cold vs Redis-Warm | `k6 run load-tests/room_search_cache.js` | Warm p95 `< 120ms`, error rate `< 1%` | `[Run locally with Docker + k6 to populate]` |
+| Flash-Sale 100 VUs on Last 1 Room | `k6 run load-tests/flash_sale_booking.js` | Strictly `1 × 201`, `99 × 409`, `roomsLeft == 0` | `[Run locally with Docker + k6 to populate]` |
+| ML Throughput + Chaos Fallback | `k6 run load-tests/ml_resilience.js` + `docker stop starlight-ml-service` | Checkout `< 2%` error rate, `BASE_RATE_FALLBACK` active | `[Run locally with Docker + k6 to populate]` |
+
+---
+
+## Engineering Decisions & Trade-offs
+
+- **Optimistic Locking (`@Version` + `REQUIRES_NEW`) vs Pessimistic Locking (`SELECT FOR UPDATE`):** Optimistic locking avoids holding database row locks across network/application hops and prevents deadlocks under normal mixed workloads; a dedicated `RoomInventoryTxHelper` guarantees every retry reads fresh committed state. Under extreme single-SKU hot-spot traffic (thousands of req/s on one room), a Redis Lua pre-decrement gate can be layered in front.
+- **Cache-Aside + TTL Jitter + O(1) Versioned Eviction vs `KEYS *` / Write-Through:** Multi-filter room searches create combinatorial cache keys. Incrementing a single namespace integer (`rooms:cache:ver`) invalidates every stale query in O(1) without blocking Redis's single event loop, while randomized `60s + 0..20s` TTL prevents thundering-herd expirations.
+- **Redis Streams vs RabbitMQ / Kafka:** Reuses the Redis instance already deployed for caching, rate limiting, and idempotency—delivering consumer groups, acknowledgments, and replay without extra broker RAM. Consumer deduplication via unique `eventId` handles at-least-once delivery safely.
+- **CPU ONNX Runtime INT8 vs GPU PyTorch in Production:** Training runs on the local RTX 4050 GPU with FP16 AMP (1.31 GB VRAM), while serving runs on CPU-only `onnxruntime` + Rust `tokenizers`—cutting image size by >3 GB, shrinking DistilBERT by 74.9%, achieving 1.95x faster CPU inference (`30.6 ms` p50), and eliminating GPU cloud hosting costs.
+
+---
+
+## Cloud Deployment (Terraform IaC) & Interview Prep
+- **Azure IaC:** `terraform-azure/` provisions Resource Group, VNet, Subnet, NSG, Static Public IP + DNS, and Ubuntu 22.04 VM bootstrapping Docker Compose.
+- **AWS IaC:** `terraform/` provides an equivalent VPC + EC2 deployment template.
+- **Deep-Dive Walkthrough & Q&A:** See [INTERVIEW_PREP.md](INTERVIEW_PREP.md) for class-by-class request traces and 10 system-design/ML interview Q&As.

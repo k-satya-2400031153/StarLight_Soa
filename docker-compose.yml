@@ -51,6 +51,29 @@ services:
     networks:
       - starlight-net
 
+  ml-service:
+    build:
+      context: ./ml-service
+    container_name: starlight-ml-service
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8084
+      EUREKA_URI: http://eurekaserver:8761/eureka
+      EUREKA_APP_NAME: ML-SERVICE
+      EUREKA_INSTANCE_HOST: ml-service
+    depends_on:
+      eurekaserver:
+        condition: service_healthy
+    ports:
+      - "8084:8084"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+    networks:
+      - starlight-net
+
   userservice:
     build:
       context: ./starlight-backend/userservice
@@ -86,6 +109,7 @@ services:
       EUREKA_URI: http://eurekaserver:8761/eureka/
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      ML_SERVICE_URL: http://ml-service:8084
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,6 +135,7 @@ services:
       EUREKA_URI: http://eurekaserver:8761/eureka/
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      ML_SERVICE_URL: http://ml-service:8084
     depends_on:
       postgres:
         condition: service_healthy
@@ -133,6 +158,7 @@ services:
       EUREKA_URI: http://eurekaserver:8761/eureka/
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      ML_SERVICE_URL: http://ml-service:8084
       JWT_SECRET: ${JWT_SECRET:-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPLKJHGFDSAZXCVBNM1234567890}
       USER_API_DOCS_URL: /api-docs/users
       ROOM_API_DOCS_URL: /api-docs/rooms
@@ -159,6 +185,35 @@ services:
       - gateway
     ports:
       - "80:80"
+    networks:
+      - starlight-net
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: starlight-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - starlight-net
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: starlight-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
     networks:
       - starlight-net
 

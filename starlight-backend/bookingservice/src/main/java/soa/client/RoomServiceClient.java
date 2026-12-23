@@ -4,6 +4,7 @@ import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
@@ -63,8 +64,9 @@ public class RoomServiceClient {
         String base = resolveRoomServiceUrl();
         if (base == null) return null;
         try {
-            return restClient.get().uri(base + "/api/rooms/" + roomId)
-                    .retrieve()
+            var req = restClient.get().uri(base + "/api/rooms/" + roomId);
+            propagateCid(req);
+            return req.retrieve()
                     .body(new ParameterizedTypeReference<Map<String, Object>>() {});
         } catch (HttpClientErrorException e) {
             throw translate(e, roomId);
@@ -77,8 +79,9 @@ public class RoomServiceClient {
         String base = resolveRoomServiceUrl();
         if (base == null) return ReserveOutcome.SKIPPED_NO_INSTANCE;
         try {
-            restClient.post().uri(base + "/api/rooms/" + roomId + "/reserve")
-                    .retrieve().toBodilessEntity();
+            var req = restClient.post().uri(base + "/api/rooms/" + roomId + "/reserve");
+            propagateCid(req);
+            req.retrieve().toBodilessEntity();
             return ReserveOutcome.RESERVED;
         } catch (HttpClientErrorException e) {
             throw translate(e, roomId);
@@ -91,10 +94,18 @@ public class RoomServiceClient {
         String base = resolveRoomServiceUrl();
         if (base == null) return;
         try {
-            restClient.put().uri(base + "/api/rooms/" + roomId + "/inventory?delta=1")
-                    .retrieve().toBodilessEntity();
+            var req = restClient.put().uri(base + "/api/rooms/" + roomId + "/inventory?delta=1");
+            propagateCid(req);
+            req.retrieve().toBodilessEntity();
         } catch (HttpClientErrorException e) {
             throw translate(e, roomId);
+        }
+    }
+
+    private static void propagateCid(RestClient.RequestHeadersSpec<?> req) {
+        String cid = MDC.get("correlationId");
+        if (cid != null && !cid.isBlank()) {
+            req.header("X-Correlation-ID", cid);
         }
     }
 
