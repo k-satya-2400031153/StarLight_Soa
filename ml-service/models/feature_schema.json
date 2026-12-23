@@ -1,0 +1,63 @@
+{
+  "features": [
+    "lead_time_days",
+    "stay_nights",
+    "guests",
+    "arrival_month",
+    "is_weekend",
+    "occupancy_ratio",
+    "room_tier",
+    "base_price_inr",
+    "has_promo",
+    "previous_cancellations"
+  ],
+  "feature_means": {
+    "lead_time_days": 55.6788,
+    "stay_nights": 3.4116,
+    "guests": 1.7922,
+    "arrival_month": 6.4899,
+    "is_weekend": 0.4201,
+    "occupancy_ratio": 0.7047,
+    "room_tier": 1.9708,
+    "base_price_inr": 41301.0156,
+    "has_promo": 0.3525,
+    "previous_cancellations": 0.4345
+  },
+  "feature_stds": {
+    "lead_time_days": 44.0474,
+    "stay_nights": 1.5513,
+    "guests": 0.8033,
+    "arrival_month": 3.4576,
+    "is_weekend": 0.4936,
+    "occupancy_ratio": 0.155,
+    "room_tier": 1.0107,
+    "base_price_inr": 23950.5645,
+    "has_promo": 0.4777,
+    "previous_cancellations": 0.8841
+  },
+  "pricing_feature_importances": {
+    "occupancy_ratio": 0.2567,
+    "lead_time_days": 0.2202,
+    "base_price_inr": 0.1808,
+    "arrival_month": 0.1047,
+    "stay_nights": 0.0977,
+    "is_weekend": 0.0453,
+    "room_tier": 0.0421,
+    "previous_cancellations": 0.0211,
+    "guests": 0.0195,
+    "has_promo": 0.012
+  },
+  "cancellation_feature_importances": {
+    "lead_time_days": 0.2459,
+    "base_price_inr": 0.222,
+    "occupancy_ratio": 0.2147,
+    "arrival_month": 0.0824,
+    "stay_nights": 0.0679,
+    "previous_cancellations": 0.0609,
+    "guests": 0.0339,
+    "is_weekend": 0.0318,
+    "has_promo": 0.0317,
+    "room_tier": 0.0088
+  },
+  "data_source": "SYNTHETIC"
+}

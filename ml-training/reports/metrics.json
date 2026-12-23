@@ -1,0 +1,81 @@
+{
+  "generated_at_utc": "2026-12-23T14:35:47.508042+00:00",
+  "nlp_review_analyzer": {
+    "data_source": "SYNTHETIC",
+    "base_model": "distilbert-base-uncased",
+    "precision": "FP16 AMP (CUDA)",
+    "batch_size": 16,
+    "max_length": 128,
+    "epochs": 3,
+    "peak_gpu_vram_mb": 1314.29,
+    "train_rows": 3200,
+    "val_rows": 800,
+    "overall_aspect_mae": 0.2654,
+    "overall_aspect_rmse": 0.3247,
+    "per_aspect_mae": {
+      "cleanliness": 0.2568,
+      "service": 0.2714,
+      "location": 0.271,
+      "value": 0.2626
+    },
+    "spam_f1_score": 1.0,
+    "spam_roc_auc": 1.0,
+    "onnx_fp32_size_mb": 253.29,
+    "onnx_int8_size_mb": 63.69,
+    "onnx_fp32_max_abs_diff": 0.0,
+    "onnx_int8_max_abs_diff": 0.4047,
+    "lite_fallback_onnx": {
+      "aspect_mae": 0.2161,
+      "spam_f1": 1.0,
+      "aspect_onnx_kb": 128.79,
+      "spam_onnx_kb": 88.9
+    }
+  },
+  "tabular": {
+    "data_source": "SYNTHETIC",
+    "train_rows": 20000,
+    "test_rows": 5000,
+    "cancellation_classifier": {
+      "algorithm": "LightGBM (scale_pos_weight balanced)",
+      "positive_class_rate": 0.3132,
+      "roc_auc": 0.7501,
+      "f1_score": 0.5813,
+      "precision": 0.5512,
+      "recall": 0.6149,
+      "onnx_max_abs_diff": 0.0,
+      "onnx_size_kb": 487.99,
+      "top_feature_importances": {
+        "lead_time_days": 0.2459,
+        "base_price_inr": 0.222,
+        "occupancy_ratio": 0.2147,
+        "arrival_month": 0.0824,
+        "stay_nights": 0.0679,
+        "previous_cancellations": 0.0609,
+        "guests": 0.0339,
+        "is_weekend": 0.0318,
+        "has_promo": 0.0317,
+        "room_tier": 0.0088
+      }
+    },
+    "dynamic_pricing_regressor": {
+      "algorithm": "LightGBM Regressor",
+      "rmse": 0.0256,
+      "mae": 0.0202,
+      "r2_score": 0.9443,
+      "onnx_max_abs_diff": 0.0,
+      "onnx_size_kb": 487.76,
+      "top_feature_importances": {
+        "occupancy_ratio": 0.2567,
+        "lead_time_days": 0.2202,
+        "base_price_inr": 0.1808,
+        "arrival_month": 0.1047,
+        "stay_nights": 0.0977,
+        "is_weekend": 0.0453,
+        "room_tier": 0.0421,
+        "previous_cancellations": 0.0211,
+        "guests": 0.0195,
+        "has_promo": 0.012
+      }
+    }
+  }
+}
