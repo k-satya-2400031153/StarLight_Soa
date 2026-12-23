@@ -7,6 +7,7 @@ import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
+import soa.client.BookingServiceClient;
 import soa.model.Room;
 import soa.model.RoomReview;
 import soa.repo.RoomRepository;
@@ -30,6 +31,13 @@ public class ReviewService {
 
     @Autowired(required = false)
     LoadBalancerClient loadBalancerClient;
+
+    /** Resilience4j-protected Room -> Booking client (null in plain Mockito unit tests). */
+    @Autowired(required = false)
+    BookingServiceClient bookingServiceClient;
+
+    @Autowired(required = false)
+    RoomCacheService roomCacheService;
 
     public List<RoomReview> getReviewsByRoom(Long roomId) {
         return reviewRepository.findByRoomIdOrderByCreatedAtDesc(roomId);
@@ -56,6 +64,7 @@ public class ReviewService {
         room.setReviewCount(oldCount + 1);
         room.setRating(Math.round(newAvg * 10.0) / 10.0);
         roomRepository.save(room);
+        evictSearchCache();
 
         return saved;
     }
@@ -85,10 +94,20 @@ public class ReviewService {
         });
 
         reviewRepository.deleteById(id);
+        evictSearchCache();
         return true;
     }
 
+    private void evictSearchCache() {
+        if (roomCacheService != null) {
+            roomCacheService.evictAfterCommit();
+        }
+    }
+
     private boolean hasVerifiedBooking(String username, Long roomId) {
+        if (bookingServiceClient != null) {
+            return bookingServiceClient.hasVerifiedBooking(username, roomId);
+        }
         String baseUrl = resolveBookingServiceUrl();
         if (baseUrl == null || username == null || username.isBlank()) {
             return false;

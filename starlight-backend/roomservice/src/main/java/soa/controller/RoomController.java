@@ -55,6 +55,12 @@ public class RoomController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    // POST /api/rooms/{id}/reserve � atomically reserve ONE unit (409 Conflict when sold out / contended)
+    @PostMapping("/{id}/reserve")
+    public ResponseEntity<Room> reserveRoom(@PathVariable Long id) {
+        return ResponseEntity.status(201).body(RS.adjustInventory(id, -1));
+    }
+
     // PUT /api/rooms/{id}/inventory?delta=-1 — reserve or release room inventory
     @PutMapping("/{id}/inventory")
     public ResponseEntity<Room> adjustInventory(@PathVariable Long id, @RequestParam int delta) {
@@ -77,4 +83,5 @@ public class RoomController {
         }
     }
 }
+
 

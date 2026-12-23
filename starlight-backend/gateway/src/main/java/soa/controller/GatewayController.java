@@ -196,5 +196,17 @@ public class GatewayController {
     public ResponseEntity<Map<String, Object>> getSystemStatus() {
         return ResponseEntity.ok(GS.getAggregatedStatus());
     }
+
+    // GET /api/admin/analytics/demand → Async Redis Streams demand analytics (Admin only)
+    @GetMapping("/api/admin/analytics/demand")
+    public ResponseEntity<String> getDemandAnalytics() {
+        return GS.invokeGet("BOOKING-SERVICE", "api/bookings/analytics/demand");
+    }
+
+    // GET /api/admin/audit → Async booking audit trail (Admin only)
+    @GetMapping("/api/admin/audit")
+    public ResponseEntity<String> getBookingAudit() {
+        return GS.invokeGet("BOOKING-SERVICE", "api/bookings/audit");
+    }
 }
 

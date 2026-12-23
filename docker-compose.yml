@@ -19,6 +19,21 @@ services:
     networks:
       - starlight-net
 
+  redis:
+    image: redis:7-alpine
+    container_name: starlight-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - starlight-net
+
   eurekaserver:
     build:
       context: ./starlight-backend/eurekaserver
@@ -69,8 +84,12 @@ services:
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-root}
       EUREKA_URI: http://eurekaserver:8761/eureka/
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       eurekaserver:
         condition: service_healthy
@@ -90,8 +109,12 @@ services:
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-root}
       EUREKA_URI: http://eurekaserver:8761/eureka/
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       eurekaserver:
         condition: service_healthy
@@ -108,12 +131,16 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
       EUREKA_URI: http://eurekaserver:8761/eureka/
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-qwertyuiopasdfghjklzxcvbnmQWERTYUIOPLKJHGFDSAZXCVBNM1234567890}
       USER_API_DOCS_URL: /api-docs/users
       ROOM_API_DOCS_URL: /api-docs/rooms
       BOOKING_API_DOCS_URL: /api-docs/bookings
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
     depends_on:
+      redis:
+        condition: service_healthy
       eurekaserver:
         condition: service_healthy
     ports:

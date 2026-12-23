@@ -1,13 +1,12 @@
 package soa.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cloud.client.ServiceInstance;
-import org.springframework.cloud.client.discovery.DiscoveryClient;
-import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClient;
+import soa.client.RoomServiceClient;
+import soa.event.BookingEventPublisher;
 import soa.model.Booking;
 import soa.repo.BookingRepository;
 
@@ -19,6 +18,8 @@ import java.util.Optional;
 @Service
 public class BookingService {
 
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+
     private static final Map<String, Integer> PROMO_DISCOUNTS = Map.of(
             "EARLY30", 30,
             "STARLIGHT15", 15,
@@ -28,11 +29,13 @@ public class BookingService {
     @Autowired
     BookingRepository BR;
 
+    /** Resilience4j-protected Booking -> Room client (null in plain Mockito unit tests). */
     @Autowired(required = false)
-    DiscoveryClient discoveryClient;
+    RoomServiceClient roomServiceClient;
 
+    /** Async domain-event publisher (null in plain Mockito unit tests). */
     @Autowired(required = false)
-    LoadBalancerClient loadBalancerClient;
+    BookingEventPublisher eventPublisher;
 
     public List<Map<String, Object>> getAvailablePromos() {
         return List.of(
@@ -69,61 +72,56 @@ public class BookingService {
 
         applyPromoDiscount(booking);
 
-        // Inter-service verification & inventory reservation with ROOM-SERVICE via LoadBalancer / Eureka
-        String roomBaseUrl = resolveRoomServiceUrl();
-        if (roomBaseUrl != null && booking.getRoomId() != null) {
-            boolean reservedInventory = false;
-            try {
-                RestClient client = RestClient.create();
-                Map<?, ?> roomData = client.get()
-                        .uri(roomBaseUrl + "/api/rooms/" + booking.getRoomId())
-                        .retrieve()
-                        .body(Map.class);
-                if (roomData != null && roomData.get("name") != null) {
-                    Object roomsLeftObj = roomData.get("roomsLeft");
-                    if (roomsLeftObj instanceof Number n && n.intValue() <= 0) {
-                        throw new IllegalArgumentException("Selected room is currently sold out");
-                    }
-                    System.out.println("BookingService [Inter-Service Discovery]: Verified room with ROOM-SERVICE: " + roomData.get("name"));
-                    if (booking.getRoomName() == null || booking.getRoomName().isEmpty()) {
-                        booking.setRoomName((String) roomData.get("name"));
-                    }
-                    if ((booking.getRoomType() == null || booking.getRoomType().isEmpty()) && roomData.get("type") != null) {
-                        booking.setRoomType((String) roomData.get("type"));
-                    }
-                    if ((booking.getLocation() == null || booking.getLocation().isEmpty()) && roomData.get("location") != null) {
-                        booking.setLocation((String) roomData.get("location"));
-                    }
-                    if ((booking.getImage() == null || booking.getImage().isEmpty()) && roomData.get("image") != null) {
-                        booking.setImage((String) roomData.get("image"));
-                    }
-
-                    // Auto-calculate price from room rate x nights when client did not send one
-                    if (booking.getTotalPrice() <= 0 && roomData.get("pricePerNight") instanceof Number rate) {
-                        long nights = Math.max(1,
-                                java.time.temporal.ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()));
-                        booking.setTotalPrice((int) (rate.longValue() * nights));
-                        applyPromoDiscount(booking);
-                    }
-
-                    // Decrement room inventory atomically in ROOM-SERVICE
-                    client.put()
-                            .uri(roomBaseUrl + "/api/rooms/" + booking.getRoomId() + "/inventory?delta=-1")
-                            .retrieve()
-                            .toBodilessEntity();
-                    reservedInventory = true;
+        boolean reserved = false;
+        if (roomServiceClient != null && booking.getRoomId() != null) {
+            // 1) READ (degrades gracefully): enrich + price from ROOM-SERVICE
+            Map<String, Object> roomData = roomServiceClient.getRoom(booking.getRoomId());
+            if (roomData != null && roomData.get("name") != null) {
+                Object roomsLeftObj = roomData.get("roomsLeft");
+                if (roomsLeftObj instanceof Number n && n.intValue() <= 0) {
+                    throw new soa.exception.RoomSoldOutException("Selected room is currently sold out");
                 }
-            } catch (IllegalArgumentException | HttpClientErrorException e) {
-                throw new IllegalArgumentException(e.getMessage());
-            } catch (Exception e) {
-                System.out.println("BookingService [Inter-Service Note]: ROOM-SERVICE check note: " + e.getMessage());
+                if (booking.getRoomName() == null || booking.getRoomName().isEmpty()) {
+                    booking.setRoomName((String) roomData.get("name"));
+                }
+                if ((booking.getRoomType() == null || booking.getRoomType().isEmpty()) && roomData.get("type") != null) {
+                    booking.setRoomType((String) roomData.get("type"));
+                }
+                if ((booking.getLocation() == null || booking.getLocation().isEmpty()) && roomData.get("location") != null) {
+                    booking.setLocation((String) roomData.get("location"));
+                }
+                if ((booking.getImage() == null || booking.getImage().isEmpty()) && roomData.get("image") != null) {
+                    booking.setImage((String) roomData.get("image"));
+                }
+                // Auto-calculate price from room rate x nights when client did not send one
+                if (booking.getTotalPrice() <= 0 && roomData.get("pricePerNight") instanceof Number rate) {
+                    long nights = Math.max(1,
+                            java.time.temporal.ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()));
+                    booking.setTotalPrice((int) (rate.longValue() * nights));
+                    applyPromoDiscount(booking);
+                }
             }
-            if (reservedInventory) {
-                System.out.println("BookingService [Inventory Sync]: Reserved 1 unit for room " + booking.getRoomId());
-            }
+
+            // 2) WRITE (fails closed): atomic reservation guarded by optimistic locking in ROOM-SERVICE.
+            //    409 -> RoomSoldOutException, outage -> UpstreamUnavailableException (503).
+            reserved = roomServiceClient.reserve(booking.getRoomId()) == RoomServiceClient.ReserveOutcome.RESERVED;
         }
 
-        return BR.save(booking);
+        Booking saved;
+        try {
+            saved = BR.save(booking);
+        } catch (RuntimeException persistenceFailure) {
+            // Compensating action: never leak a reserved unit if the booking row could not be stored.
+            if (reserved) {
+                roomServiceClient.release(booking.getRoomId());
+            }
+            throw persistenceFailure;
+        }
+
+        if (eventPublisher != null) {
+            eventPublisher.publishAfterCommit("BOOKING_CREATED", saved);
+        }
+        return saved;
     }
 
     public List<Booking> getAllBookings() {
@@ -159,8 +157,11 @@ public class BookingService {
             b.setStatus("CANCELLED");
             BR.save(b);
 
-            if (wasActive && b.getRoomId() != null) {
-                releaseRoomInventory(b.getRoomId());
+            if (wasActive && b.getRoomId() != null && roomServiceClient != null) {
+                roomServiceClient.release(b.getRoomId());
+            }
+            if (wasActive && eventPublisher != null) {
+                eventPublisher.publishAfterCommit("BOOKING_CANCELLED", b);
             }
 
             response.put("status", "success");
@@ -191,33 +192,5 @@ public class BookingService {
             booking.setDiscountAmount(discount);
             booking.setTotalPrice(Math.max(0, booking.getTotalPrice() - discount));
         }
-    }
-
-    private void releaseRoomInventory(Long roomId) {
-        String roomBaseUrl = resolveRoomServiceUrl();
-        if (roomBaseUrl == null) return;
-        try {
-            RestClient.create().put()
-                    .uri(roomBaseUrl + "/api/rooms/" + roomId + "/inventory?delta=1")
-                    .retrieve()
-                    .toBodilessEntity();
-            System.out.println("BookingService [Inventory Sync]: Released 1 unit for room " + roomId);
-        } catch (Exception e) {
-            System.out.println("BookingService [Inventory Release Note]: " + e.getMessage());
-        }
-    }
-
-    private String resolveRoomServiceUrl() {
-        if (loadBalancerClient != null) {
-            ServiceInstance chosen = loadBalancerClient.choose("ROOM-SERVICE");
-            if (chosen != null) return chosen.getUri().toString();
-        }
-        if (discoveryClient != null) {
-            List<ServiceInstance> instances = discoveryClient.getInstances("ROOM-SERVICE");
-            if (instances != null && !instances.isEmpty()) {
-                return instances.get(0).getUri().toString();
-            }
-        }
-        return null;
     }
 }

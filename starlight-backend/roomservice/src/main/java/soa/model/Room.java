@@ -27,6 +27,10 @@ public class Room {
     private double rating;
     private int reviewCount;
 
+    /** Optimistic-lock version: guarantees zero overselling under concurrent reservations. */
+    @Version
+    private Long version;
+
     public Room() {}
 
     public Room(String name, String type, String location, String description,
@@ -89,4 +93,8 @@ public class Room {
 
     public int getReviewCount() { return reviewCount; }
     public void setReviewCount(int reviewCount) { this.reviewCount = reviewCount; }
+
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
 }
+

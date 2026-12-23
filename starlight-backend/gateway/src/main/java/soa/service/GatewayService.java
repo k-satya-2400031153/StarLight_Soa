@@ -10,6 +10,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.HashMap;
 import java.util.List;
@@ -58,8 +61,9 @@ public class GatewayService {
 
         try {
             RestClient client = RestClient.create();
-            String response = client.get()
-                    .uri(url)
+            var req = client.get().uri(url);
+            propagateHeaders(req);
+            String response = req
                     .retrieve()
                     .body(String.class);
             return ResponseEntity.ok(response);
@@ -85,9 +89,11 @@ public class GatewayService {
 
         try {
             RestClient client = RestClient.create();
-            String response = client.post()
+            var req = client.post()
                     .uri(url)
-                    .header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json");
+            propagateHeaders(req);
+            String response = req
                     .body(data)
                     .retrieve()
                     .body(String.class);
@@ -114,9 +120,11 @@ public class GatewayService {
 
         try {
             RestClient client = RestClient.create();
-            String response = client.put()
+            var req = client.put()
                     .uri(url)
-                    .header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json");
+            propagateHeaders(req);
+            String response = req
                     .body(data)
                     .retrieve()
                     .body(String.class);
@@ -143,8 +151,9 @@ public class GatewayService {
 
         try {
             RestClient client = RestClient.create();
-            String response = client.delete()
-                    .uri(url)
+            var req = client.delete().uri(url);
+            propagateHeaders(req);
+            String response = req
                     .retrieve()
                     .body(String.class);
             return ResponseEntity.ok(response);
@@ -156,6 +165,24 @@ public class GatewayService {
             return serviceUnavailable(serviceName, baseUrl);
         } catch (Exception e) {
             return internalError(e);
+        }
+    }
+
+    private void propagateHeaders(RestClient.RequestHeadersSpec<?> req) {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            HttpServletRequest incoming = attrs.getRequest();
+            String idem = incoming.getHeader("Idempotency-Key");
+            if (idem != null && !idem.isBlank()) {
+                req.header("Idempotency-Key", idem);
+            }
+            String corrId = incoming.getHeader("X-Correlation-ID");
+            if (corrId == null || corrId.isBlank()) {
+                Object attr = incoming.getAttribute("correlationId");
+                if (attr != null) corrId = attr.toString();
+            }
+            if (corrId != null && !corrId.isBlank()) {
+                req.header("X-Correlation-ID", corrId);
+            }
         }
     }
 

@@ -8,6 +8,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import jakarta.persistence.OptimisticLockException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import soa.exception.RoomSoldOutException;
+
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -17,8 +21,17 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler(NoSuchElementException.class)
-    public ResponseEntity<Map<String, Object>> handleNotFound(NoSuchElementException ex, HttpServletRequest request) {
+    @ExceptionHandler(RoomSoldOutException.class)
+    public ResponseEntity<Map<String, Object>> handleSoldOut(RoomSoldOutException ex, HttpServletRequest request) {
+        return buildError(HttpStatus.CONFLICT, "Conflict", ex.getMessage(), request);
+    }
+
+    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class})
+    public ResponseEntity<Map<String, Object>> handleOptimisticLock(Exception ex, HttpServletRequest request) {
+        return buildError(HttpStatus.CONFLICT, "Conflict", "Concurrent update detected; please retry", request);
+    }
+
+    @ExceptionHandler(NoSuchElementException.class)    public ResponseEntity<Map<String, Object>> handleNotFound(NoSuchElementException ex, HttpServletRequest request) {
         return buildError(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage(), request);
     }
 
@@ -56,3 +69,4 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(error);
     }
 }
+
