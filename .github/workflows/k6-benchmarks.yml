@@ -1,0 +1,117 @@
+name: StarLight SOA — Live 11-Container k6 Benchmarks
+
+on:
+  workflow_dispatch:
+
+jobs:
+  k6-benchmarks:
+    name: Boot 11 Containers & Run k6 Load/Chaos Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Print Runner Hardware Specs
+        run: |
+          echo "=== RUNNER SPECS ==="
+          echo "CPU_CORES=$(nproc)"
+          echo "CPU_MODEL=$(lscpu | awk -F: '/Model name/{gsub(/^ +/,"",$2); print $2; exit}')"
+          echo "RAM_TOTAL=$(free -h | awk '/^Mem:/{print $2}')"
+          uname -a
+
+      - name: Boot Full 11-Container Stack (Docker Compose)
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+          docker compose ps
+
+      - name: Wait for All 11 Containers, Health Checks & Eureka Service Registration
+        run: |
+          wait_http() {
+            local name="$1"; local url="$2"; local max="${3:-60}"
+            for i in $(seq 1 "$max"); do
+              if curl -fsS --max-time 3 "$url" >/dev/null 2>&1; then
+                echo "[UP] $name ($url)"
+                return 0
+              fi
+              sleep 3
+            done
+            echo "[FAIL] $name did not become ready at $url"
+            docker compose ps
+            docker compose logs --tail=60
+            return 1
+          }
+
+          wait_http "Eureka Server"  "http://localhost:8761/actuator/health" 60
+          wait_http "ML Service"     "http://localhost:8084/health"          40
+          wait_http "API Gateway"    "http://localhost:8765/actuator/health" 60
+          wait_http "Frontend Nginx" "http://localhost:80/"                  40
+          wait_http "Prometheus"     "http://localhost:9090/-/ready"         30
+          wait_http "Grafana"        "http://localhost:3000/api/health"      30
+
+          echo "Waiting for USER-SERVICE, ROOM-SERVICE, BOOKING-SERVICE registration in Eureka..."
+          for i in $(seq 1 45); do
+            TOKEN=$(curl -fsS -X POST http://localhost:8765/api/auth/login \
+              -H "Content-Type: application/json" \
+              -d '{"username":"admin","password":"admin123"}' 2>/dev/null | jq -r '.token // empty' || true)
+            if [ -n "$TOKEN" ]; then
+              STATUS=$(curl -fsS http://localhost:8765/api/admin/system-status \
+                -H "Authorization: Bearer $TOKEN" 2>/dev/null || true)
+              COUNT=$(echo "$STATUS" | jq -r '.totalServicesRegistered // 0' 2>/dev/null || echo 0)
+              echo "  Eureka check #$i: registered services = $COUNT"
+              if [ "$COUNT" -ge 4 ]; then
+                echo "$STATUS" | jq .
+                break
+              fi
+            fi
+            sleep 3
+          done
+
+          echo "=== ALL 11 CONTAINERS STATUS ==="
+          docker compose ps
+          echo "=== PROMETHEUS TARGETS ==="
+          curl -fsS http://localhost:9090/api/v1/targets | jq '[.data.activeTargets[] | {job: .labels.job, health: .health}]'
+
+      - name: Install k6 Binary
+        run: |
+          K6_VER="v0.54.0"
+          curl -fsSL "https://github.com/grafana/k6/releases/download/${K6_VER}/k6-${K6_VER}-linux-amd64.tar.gz" -o /tmp/k6.tar.gz
+          tar -xzf /tmp/k6.tar.gz -C /tmp
+          sudo mv "/tmp/k6-${K6_VER}-linux-amd64/k6" /usr/local/bin/k6
+          k6 version
+
+      - name: Benchmark 1 — Room Search Cold vs Redis-Warm Cache Speedup
+        run: |
+          k6 run --summary-export=/tmp/k6-cache.json load-tests/room_search_cache.js
+
+      - name: Benchmark 2 — 12306 Flash-Sale Burst (100 Concurrent VUs on Last 1 Room)
+        run: |
+          k6 run --summary-export=/tmp/k6-flash.json load-tests/flash_sale_booking.js
+
+      - name: Benchmark 3 — ML Throughput + Live Chaos Fallback (docker stop starlight-ml-service)
+        run: |
+          k6 run --summary-export=/tmp/k6-ml.json load-tests/ml_resilience.js &
+          K6_PID=$!
+          sleep 12
+          echo ">>> [CHAOS INJECTION] Stopping starlight-ml-service mid-run at t=12s..."
+          docker stop starlight-ml-service
+          wait "$K6_PID"
+          K6_EXIT=$?
+          docker start starlight-ml-service
+          exit "$K6_EXIT"
+
+      - name: Print Machine-Readable Summary Report
+        if: always()
+        run: |
+          echo "================ BENCHMARK SUMMARY ================"
+          for f in /tmp/k6-cache.json /tmp/k6-flash.json /tmp/k6-ml.json; do
+            if [ -f "$f" ]; then
+              echo "--- $f ---"
+              cat "$f"
+              echo ""
+            fi
+          done
+          echo "=== ROOM CACHE METRICS (PROMETHEUS) ==="
+          curl -fsS http://localhost:8082/actuator/prometheus | grep -E "starlight_room_cache_(hits|misses)_total" || true
+          echo "=== CIRCUIT BREAKER METRICS (BOOKING SERVICE) ==="
+          curl -fsS http://localhost:8083/actuator/prometheus | grep -E "resilience4j_circuitbreaker_(state|calls_total)" || true

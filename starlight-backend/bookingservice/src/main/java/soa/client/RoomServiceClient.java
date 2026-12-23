@@ -52,8 +52,8 @@ public class RoomServiceClient {
 
     public RoomServiceClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(500);
-        factory.setReadTimeout(1500);
+        factory.setConnectTimeout(1000);
+        factory.setReadTimeout(3000);
         this.restClient = RestClient.builder().requestFactory(factory).build();
     }
 

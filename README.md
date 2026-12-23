@@ -77,7 +77,11 @@ Models were trained locally on an **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRA
 | --- | --- | --- | ---: | ---: |
 | **Cancellation Risk Classifier** (LightGBM, `scale_pos_weight=1.67`) | 117,161 real bookings (37.5% cancel rate) | **ROC-AUC: `0.8118`** · **F1: `0.6668`** · Precision: `0.5928` · Recall: `0.7618` | 488.0 KB | `0.000000` |
 | **Dynamic Pricing Regressor** (LightGBM) | 117,161 real bookings (ADR multiplier) | **RMSE: `0.1868`** · MAE: `0.1461` · **R²: `0.5214`** | 487.8 KB | `0.000000` |
-| **Aspect Review Analyzer** (`distilbert-base-uncased`, FP16 AMP, **1,316 MB peak VRAM**) | 13,200 real TripAdvisor + spam reviews | **Aspect MAE: `0.4600`** · RMSE: `0.6332` · **Spam F1: `1.0000`** · Spam AUC: `1.0000` | 63.7 MB (INT8) / 253.3 MB (FP32) | `0.00000` (FP32) / `0.0907` (INT8) |
+| **Aspect Review Analyzer** (`distilbert-base-uncased`, FP16 AMP, **1,316 MB peak VRAM**) | 12,000 real TripAdvisor reviews (Cleanliness, Service, Location, Value) | **Aspect MAE: `0.4600`** · **Aspect RMSE: `0.6332`** *(Cleanliness `0.45`, Service `0.43`, Location `0.45`, Value `0.51`)* | 63.7 MB (INT8) / 253.3 MB (FP32) | `0.00000` (FP32) / `0.0907` (INT8) |
+
+> **Honest Scope & Packaging Notes:**
+> - **Auxiliary Spam Head:** Because TripAdvisor hotel reviews do not ship with ground-truth spam labels, the auxiliary `is_spam` head is trained using synthetically injected promotional/gibberish templates alongside real TripAdvisor reviews. Its validation score (`1.00`) therefore reflects synthetic template separation rather than production adversarial spam generalization, and is intentionally omitted from the headline model-quality cells above.
+> - **Dual ONNX Packaging for Git / CI:** The 63.7 MB DistilBERT INT8 artifact (`ml-service/models/review_aspect_int8.onnx`) is generated locally via `ml-training/run_all.ps1` and gitignored to keep the repository lightweight (<50 MB per file). In fresh Git/CI checkouts without that local artifact, `ml-service` automatically falls back to a compact real-data-trained TF-IDF + Ridge/LogReg ONNX model (`tfidf-onnx-lite-cpu`, <225 KB, Aspect MAE `0.4931`) so CPU ONNX inference works out-of-the-box everywhere.
 
 ### Measured Inference Latency (`ml-training/reports/benchmarks.md`, AMD 16-core CPU & RTX 4050)
 
