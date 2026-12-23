@@ -208,5 +208,27 @@ public class GatewayController {
     public ResponseEntity<String> getBookingAudit() {
         return GS.invokeGet("BOOKING-SERVICE", "api/bookings/audit");
     }
+
+    // ==================== POLYGLOT ML-SERVICE ROUTES (FastAPI + ONNX CPU :8084) ====================
+
+    @GetMapping("/api/ml/health")
+    public ResponseEntity<String> mlHealth() {
+        return GS.invokeGet("ML-SERVICE", "health");
+    }
+
+    @PostMapping("/api/ml/predict/pricing")
+    public ResponseEntity<String> mlPredictPricing(@RequestBody Map<String, Object> data) {
+        return GS.invokePost("ML-SERVICE", "predict/pricing", data);
+    }
+
+    @PostMapping("/api/ml/predict/cancellation-risk")
+    public ResponseEntity<String> mlPredictCancellationRisk(@RequestBody Map<String, Object> data) {
+        return GS.invokePost("ML-SERVICE", "predict/cancellation-risk", data);
+    }
+
+    @PostMapping("/api/ml/analyze/review")
+    public ResponseEntity<String> mlAnalyzeReview(@RequestBody Map<String, Object> data) {
+        return GS.invokePost("ML-SERVICE", "analyze/review", data);
+    }
 }
 

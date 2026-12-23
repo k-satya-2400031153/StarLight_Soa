@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import soa.client.MlServiceClient;
 import soa.client.RoomServiceClient;
 import soa.event.BookingEventPublisher;
 import soa.model.Booking;
@@ -32,6 +33,10 @@ public class BookingService {
     /** Resilience4j-protected Booking -> Room client (null in plain Mockito unit tests). */
     @Autowired(required = false)
     RoomServiceClient roomServiceClient;
+
+    /** Resilience4j-protected Booking -> Python ONNX ML client (500ms timeout + graceful fallback). */
+    @Autowired(required = false)
+    MlServiceClient mlServiceClient;
 
     /** Async domain-event publisher (null in plain Mockito unit tests). */
     @Autowired(required = false)
@@ -73,13 +78,21 @@ public class BookingService {
         applyPromoDiscount(booking);
 
         boolean reserved = false;
+        boolean priceAutoCalculated = false;
+        double occupancyRatio = 0.65;
+        double baseNightlyRate = 18500.0;
         if (roomServiceClient != null && booking.getRoomId() != null) {
             // 1) READ (degrades gracefully): enrich + price from ROOM-SERVICE
             Map<String, Object> roomData = roomServiceClient.getRoom(booking.getRoomId());
             if (roomData != null && roomData.get("name") != null) {
                 Object roomsLeftObj = roomData.get("roomsLeft");
+                Object totalRoomsObj = roomData.get("totalRooms");
                 if (roomsLeftObj instanceof Number n && n.intValue() <= 0) {
                     throw new soa.exception.RoomSoldOutException("Selected room is currently sold out");
+                }
+                if (roomsLeftObj instanceof Number left && totalRoomsObj instanceof Number tot
+                        && tot.intValue() > 0 && tot.intValue() < 100000) {
+                    occupancyRatio = Math.max(0.0, Math.min(1.0, 1.0 - (left.doubleValue() / tot.doubleValue())));
                 }
                 if (booking.getRoomName() == null || booking.getRoomName().isEmpty()) {
                     booking.setRoomName((String) roomData.get("name"));
@@ -94,17 +107,45 @@ public class BookingService {
                     booking.setImage((String) roomData.get("image"));
                 }
                 // Auto-calculate price from room rate x nights when client did not send one
-                if (booking.getTotalPrice() <= 0 && roomData.get("pricePerNight") instanceof Number rate) {
-                    long nights = Math.max(1,
-                            java.time.temporal.ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()));
-                    booking.setTotalPrice((int) (rate.longValue() * nights));
-                    applyPromoDiscount(booking);
+                if (roomData.get("pricePerNight") instanceof Number rate) {
+                    baseNightlyRate = rate.doubleValue();
+                    if (booking.getTotalPrice() <= 0) {
+                        long nights = Math.max(1,
+                                java.time.temporal.ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()));
+                        booking.setTotalPrice((int) (rate.longValue() * nights));
+                        priceAutoCalculated = true;
+                        applyPromoDiscount(booking);
+                    }
                 }
             }
 
             // 2) WRITE (fails closed): atomic reservation guarded by optimistic locking in ROOM-SERVICE.
             //    409 -> RoomSoldOutException, outage -> UpstreamUnavailableException (503).
             reserved = roomServiceClient.reserve(booking.getRoomId()) == RoomServiceClient.ReserveOutcome.RESERVED;
+        }
+
+        // 3) ML Enrichment (500ms timeout + Resilience4j Circuit Breaker -> smooth fallback to base DB pricing)
+        if (mlServiceClient != null && mlServiceClient.isEnabled()) {
+            long leadTime = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), booking.getCheckIn()));
+            long nights = Math.max(1, java.time.temporal.ChronoUnit.DAYS.between(booking.getCheckIn(), booking.getCheckOut()));
+            java.time.DayOfWeek dow = booking.getCheckIn().getDayOfWeek();
+            boolean isWeekend = dow == java.time.DayOfWeek.FRIDAY || dow == java.time.DayOfWeek.SATURDAY;
+            boolean hasPromo = booking.getPromoCode() != null && !booking.getPromoCode().isBlank();
+            Map<String, Object> mlPayload = MlServiceClient.buildPayload(
+                    booking.getRoomType(),
+                    baseNightlyRate > 0 ? baseNightlyRate : Math.max(1000.0, booking.getTotalPrice() / (double) nights),
+                    leadTime, nights, booking.getGuests(),
+                    booking.getCheckIn().getMonthValue(), isWeekend, occupancyRatio, hasPromo
+            );
+            MlServiceClient.PricingResult pricing = mlServiceClient.predictPricing(mlPayload);
+            booking.setDynamicPriceMultiplier(pricing.multiplier());
+            booking.setPricingReasonTag(pricing.reasonTag());
+            if (priceAutoCalculated && !pricing.degraded() && pricing.multiplier() != 1.0) {
+                booking.setTotalPrice((int) Math.round(booking.getTotalPrice() * pricing.multiplier()));
+            }
+            MlServiceClient.RiskResult risk = mlServiceClient.predictCancellationRisk(mlPayload);
+            booking.setCancellationRiskScore(risk.riskScorePct());
+            booking.setCancellationRiskTier(risk.riskTier());
         }
 
         Booking saved;

@@ -1,6 +1,7 @@
 package soa.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
@@ -26,6 +27,9 @@ public class GatewayService {
     @Autowired(required = false)
     private LoadBalancerClient loadBalancerClient;
 
+    @Value("${starlight.ml.url:http://ml-service:8084}")
+    private String mlServiceFallbackUrl = "http://ml-service:8084";
+
     @Autowired
     public GatewayService(DiscoveryClient DC) {
         this.DC = DC;
@@ -45,6 +49,9 @@ public class GatewayService {
         }
         List<ServiceInstance> instances = DC.getInstances(serviceName);
         if (instances.isEmpty()) {
+            if ("ML-SERVICE".equalsIgnoreCase(serviceName) && mlServiceFallbackUrl != null && !mlServiceFallbackUrl.isBlank()) {
+                return mlServiceFallbackUrl;
+            }
             return null;
         }
         return instances.get(0).getUri().toString();

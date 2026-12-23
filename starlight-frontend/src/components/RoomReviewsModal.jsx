@@ -180,6 +180,34 @@ export default function RoomReviewsModal({ isOpen, onClose, room, onLoginClick, 
                   </div>
                   <p className="text-white font-medium text-sm">{rev.title}</p>
                   <p className="text-white/60 text-xs leading-relaxed">{rev.comment}</p>
+                  {rev.spamFlag && (
+                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-500/15 text-red-400 border border-red-500/30">
+                      AI Flagged: Potential Spam ({Math.round((rev.spamProbability || 0.5) * 100)}%)
+                    </span>
+                  )}
+                  {(rev.mlEnriched || rev.cleanlinessScore != null) && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-white/5">
+                      {[
+                        { label: 'Cleanliness', val: rev.cleanlinessScore },
+                        { label: 'Service', val: rev.serviceScore },
+                        { label: 'Location', val: rev.locationScore },
+                        { label: 'Value', val: rev.valueScore },
+                      ].map((asp) => asp.val != null && (
+                        <div key={asp.label} className="space-y-1">
+                          <div className="flex justify-between text-[10px]">
+                            <span className="text-white/50">{asp.label}</span>
+                            <span className="text-gold-300 font-semibold">{Number(asp.val).toFixed(1)}/5</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-gold"
+                              style={{ width: `${Math.min(100, Math.max(0, (Number(asp.val) / 5) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))
             )}

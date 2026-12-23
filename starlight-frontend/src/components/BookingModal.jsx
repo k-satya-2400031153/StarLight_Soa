@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { bookingService } from '../api/services';
+import { useState, useEffect, useRef } from 'react';
+import { bookingService, mlService } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 
 export default function BookingModal({ isOpen, onClose, room, onSuccess, initialPromo = '' }) {
@@ -7,6 +7,8 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
+  const [aiPricing, setAiPricing] = useState(null);
+  const idempotencyKeyRef = useRef(null);
   const [promos, setPromos] = useState([
     { code: 'EARLY30', discountPercent: 30, label: 'Early Bird — 30% Off' },
     { code: 'STARLIGHT15', discountPercent: 15, label: 'Starlight Privilege — 15% Off' },
@@ -24,6 +26,10 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
     if (isOpen) {
       setPromoCode(initialPromo || '');
       setError('');
+      setAiPricing(null);
+      idempotencyKeyRef.current = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? `bk-${crypto.randomUUID()}`
+        : `bk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       bookingService.getPromos().then((list) => {
         if (Array.isArray(list) && list.length > 0) setPromos(list);
       }).catch(() => {});
@@ -44,9 +50,39 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
   };
 
   const nights = calculateNights();
-  const subtotal = nights * (room?.pricePerNight || 0);
+  const effectiveNightlyRate = aiPricing?.final_price || room?.pricePerNight || 0;
+  const subtotal = nights * effectiveNightlyRate;
   const taxes = Math.round(subtotal * 0.18);
   const grossTotal = subtotal + taxes;
+
+  useEffect(() => {
+    let active = true;
+    if (!isOpen || !room?.pricePerNight || !dates.checkIn || nights < 1) {
+      setAiPricing(null);
+      return;
+    }
+    const checkInDate = new Date(dates.checkIn);
+    const leadDays = Math.max(0, Math.round((checkInDate - new Date()) / (1000 * 60 * 60 * 24)));
+    const isWeekend = [0, 5, 6].includes(checkInDate.getDay());
+    const occ = room.totalRooms > 0 && room.totalRooms < 100000
+      ? Math.max(0.1, Math.min(0.98, 1 - (room.roomsLeft / room.totalRooms)))
+      : 0.72;
+    mlService.predictPricing({
+      room_type: room.type || 'DELUXE',
+      base_price: room.pricePerNight,
+      lead_time_days: leadDays,
+      stay_nights: nights,
+      guests: Number(dates.guests) || 1,
+      arrival_month: checkInDate.getMonth() + 1,
+      is_weekend: isWeekend,
+      occupancy_ratio: occ,
+      has_promo: Boolean(promoCode.trim()),
+      previous_cancellations: 0,
+    }).then((quote) => {
+      if (active && quote && typeof quote.multiplier === 'number') setAiPricing(quote);
+    });
+    return () => { active = false; };
+  }, [isOpen, room?.id, dates.checkIn, dates.checkOut, dates.guests, promoCode, nights]);
 
   const matchedPromo = promos.find(
     (p) => p.code.toUpperCase() === promoCode.trim().toUpperCase()
@@ -88,7 +124,7 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
         guests: Number(dates.guests),
         totalPrice: grossTotal,
         promoCode: matchedPromo ? matchedPromo.code : null,
-      });
+      }, idempotencyKeyRef.current);
 
       setSuccess(true);
       setTimeout(() => {
@@ -254,8 +290,30 @@ export default function BookingModal({ isOpen, onClose, room, onSuccess, initial
               {/* Price Breakdown */}
               {nights > 0 && (
                 <div className="p-4 rounded-xl bg-white/3 border border-white/5 mb-6 space-y-2 animate-fade-in">
+                  {aiPricing && (
+                    <div className="p-2.5 rounded-lg bg-gold-400/10 border border-gold-400/25 mb-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-gold-300 font-semibold">
+                          AI Dynamic Price ({aiPricing.multiplier.toFixed(2)}x · {aiPricing.reason_tag.replace(/_/g, ' ')})
+                        </span>
+                        <span className="text-white/50 font-mono text-[10px]">ONNX CPU</span>
+                      </div>
+                      {Array.isArray(aiPricing.top_features) && aiPricing.top_features.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {aiPricing.top_features.map((f) => (
+                            <span
+                              key={f.feature}
+                              className="px-2 py-0.5 rounded bg-white/5 text-[10px] text-white/70 border border-white/10"
+                            >
+                              {f.label}: {f.impact >= 0 ? `+${f.impact.toFixed(2)}` : f.impact.toFixed(2)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="flex justify-between text-sm">
-                    <span className="text-white/50">{formatPrice(room.pricePerNight)} × {nights} night{nights > 1 ? 's' : ''}</span>
+                    <span className="text-white/50">{formatPrice(effectiveNightlyRate)} × {nights} night{nights > 1 ? 's' : ''}</span>
                     <span className="text-white/70">{formatPrice(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-sm">

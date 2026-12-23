@@ -1,7 +1,33 @@
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { mlService } from '../api/services';
 
 export default function RoomCard({ room, onBookNow, onViewReviews }) {
   const navigate = useNavigate();
+  const [aiQuote, setAiQuote] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!room?.pricePerNight) return;
+    const occ = room.totalRooms > 0 && room.totalRooms < 100000
+      ? Math.max(0.1, Math.min(0.98, 1 - (room.roomsLeft / room.totalRooms)))
+      : 0.72;
+    mlService.predictPricing({
+      room_type: room.type || 'DELUXE',
+      base_price: room.pricePerNight,
+      lead_time_days: 10,
+      stay_nights: 2,
+      guests: Math.min(2, room.maxGuests || 2),
+      arrival_month: new Date().getMonth() + 1,
+      is_weekend: [0, 5, 6].includes(new Date().getDay()),
+      occupancy_ratio: occ,
+      has_promo: false,
+      previous_cancellations: 0,
+    }).then((q) => {
+      if (active && q && typeof q.multiplier === 'number') setAiQuote(q);
+    });
+    return () => { active = false; };
+  }, [room?.id, room?.pricePerNight, room?.roomsLeft]);
 
   const getAvailabilityBadge = () => {
     if (room.roomsLeft === 0) {
@@ -69,10 +95,21 @@ export default function RoomCard({ room, onBookNow, onViewReviews }) {
 
         {/* Price Tag — bottom left, inset to avoid border-radius clipping */}
         <div style={{ position: 'absolute', bottom: '14px', left: '14px' }}>
-          <p className="text-white font-bold text-xl" style={{ fontFamily: 'var(--font-heading)' }}>
-            {formatPrice(room.pricePerNight)}
+          <div className="flex items-baseline gap-2">
+            <p className="text-white font-bold text-xl" style={{ fontFamily: 'var(--font-heading)' }}>
+              {formatPrice(aiQuote?.final_price || room.pricePerNight)}
+            </p>
+            {aiQuote && aiQuote.multiplier !== 1 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gold-400/25 text-gold-200 border border-gold-400/40 backdrop-blur-sm">
+                AI {aiQuote.multiplier.toFixed(2)}x
+              </span>
+            )}
+          </div>
+          <p className="text-white/70 text-[11px]">
+            {aiQuote
+              ? `per night · ${aiQuote.reason_tag.replace(/_/g, ' ')}`
+              : 'per night'}
           </p>
-          <p className="text-white/60 text-xs">per night</p>
         </div>
       </div>
 

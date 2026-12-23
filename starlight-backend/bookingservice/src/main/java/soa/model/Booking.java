@@ -33,6 +33,12 @@ public class Booking {
     private LocalDateTime createdAt;
     private String image;
 
+    // ML-service metadata (populated when ml-service responds within 500ms; degrades cleanly otherwise)
+    private Double dynamicPriceMultiplier;
+    private String pricingReasonTag;
+    private Double cancellationRiskScore;
+    private String cancellationRiskTier;
+
     public Booking() {}
 
     public Booking(Long roomId, String roomName, String roomType, String location,
@@ -110,4 +116,16 @@ public class Booking {
 
     public String getImage() { return image; }
     public void setImage(String image) { this.image = image; }
+
+    public Double getDynamicPriceMultiplier() { return dynamicPriceMultiplier; }
+    public void setDynamicPriceMultiplier(Double dynamicPriceMultiplier) { this.dynamicPriceMultiplier = dynamicPriceMultiplier; }
+
+    public String getPricingReasonTag() { return pricingReasonTag; }
+    public void setPricingReasonTag(String pricingReasonTag) { this.pricingReasonTag = pricingReasonTag; }
+
+    public Double getCancellationRiskScore() { return cancellationRiskScore; }
+    public void setCancellationRiskScore(Double cancellationRiskScore) { this.cancellationRiskScore = cancellationRiskScore; }
+
+    public String getCancellationRiskTier() { return cancellationRiskTier; }
+    public void setCancellationRiskTier(String cancellationRiskTier) { this.cancellationRiskTier = cancellationRiskTier; }
 }

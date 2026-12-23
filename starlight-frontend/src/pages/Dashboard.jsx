@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { bookingService, roomService, adminService } from '../api/services';
+import { bookingService, roomService, adminService, mlService } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 import RoomReviewsModal from '../components/RoomReviewsModal';
 
@@ -21,6 +21,9 @@ export default function Dashboard() {
   const [adminRooms, setAdminRooms] = useState([]);
   const [adminUsers, setAdminUsers] = useState([]);
   const [adminBookings, setAdminBookings] = useState([]);
+  const [demandAnalytics, setDemandAnalytics] = useState(null);
+  const [simInput, setSimInput] = useState({ room_type: 'SUITE', base_price: 45000, lead_time_days: 45, occupancy_ratio: 0.85, previous_cancellations: 1 });
+  const [simResult, setSimResult] = useState(null);
   const [adminMsg, setAdminMsg] = useState('');
   const [editingRoom, setEditingRoom] = useState(null);
   const [newRoom, setNewRoom] = useState({
@@ -64,17 +67,39 @@ export default function Dashboard() {
 
   const fetchAdminData = async () => {
     try {
-      const [roomsData, usersData, allBkData] = await Promise.all([
+      const [roomsData, usersData, allBkData, demandData] = await Promise.all([
         roomService.getAll(),
         adminService.getUsers(),
         adminService.getBookings(),
+        adminService.getDemandAnalytics(),
       ]);
       setAdminRooms(Array.isArray(roomsData) ? roomsData : []);
       setAdminUsers(Array.isArray(usersData) ? usersData : []);
       setAdminBookings(Array.isArray(allBkData) ? allBkData : []);
+      setDemandAnalytics(demandData);
     } catch (err) {
       setAdminMsg(err.message || 'Unable to load admin data');
     }
+  };
+
+  const handleRunAiSim = async () => {
+    const payload = {
+      room_type: simInput.room_type,
+      base_price: Number(simInput.base_price),
+      lead_time_days: Number(simInput.lead_time_days),
+      stay_nights: 3,
+      guests: 2,
+      arrival_month: 12,
+      is_weekend: true,
+      occupancy_ratio: Number(simInput.occupancy_ratio),
+      has_promo: false,
+      previous_cancellations: Number(simInput.previous_cancellations),
+    };
+    const [pricing, risk] = await Promise.all([
+      mlService.predictPricing(payload),
+      mlService.predictCancellationRisk(payload),
+    ]);
+    setSimResult({ pricing, risk });
   };
 
   const handleCreateRoom = async (e) => {
@@ -379,16 +404,136 @@ export default function Dashboard() {
               </div>
             </div>
 
+            {/* AI Demand & Cancellation Risk Panel */}
+            <div className="glass-dark rounded-2xl p-6 space-y-4 border border-gold-400/20">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <p className="text-gold-400 text-xs font-semibold uppercase tracking-wider">ONNX CPU ML + Redis Streams</p>
+                  <h2 className="text-lg font-bold text-white">Demand &amp; Cancellation Risk Intelligence</h2>
+                </div>
+                <button type="button" onClick={handleRunAiSim} className="btn-gold !py-2 !px-4 text-xs">
+                  Run Live ML Forecast
+                </button>
+              </div>
+
+              {demandAnalytics && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="p-3 rounded-xl bg-white/5">
+                    <p className="text-lg font-bold text-white">{demandAnalytics.totalBookings ?? 0}</p>
+                    <p className="text-[11px] text-white/40">Stream Bookings</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/5">
+                    <p className="text-lg font-bold text-amber-300">{demandAnalytics.totalCancellations ?? 0}</p>
+                    <p className="text-[11px] text-white/40">Stream Cancellations</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/5">
+                    <p className="text-lg font-bold text-emerald-400">
+                      {Math.round((demandAnalytics.overallCancellationRate || 0) * 100)}%
+                    </p>
+                    <p className="text-[11px] text-white/40">Cancellation Rate</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/5">
+                    <p className="text-lg font-bold text-gold-400">{formatPrice(demandAnalytics.grossRevenue || 0)}</p>
+                    <p className="text-[11px] text-white/40">Event Gross Revenue</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                <select
+                  value={simInput.room_type}
+                  onChange={(e) => setSimInput({ ...simInput, room_type: e.target.value })}
+                  className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white"
+                >
+                  <option value="DELUXE" className="bg-navy-900">DELUXE</option>
+                  <option value="SUITE" className="bg-navy-900">SUITE</option>
+                  <option value="VILLA" className="bg-navy-900">VILLA</option>
+                  <option value="PENTHOUSE" className="bg-navy-900">PENTHOUSE</option>
+                </select>
+                <input
+                  type="number"
+                  placeholder="Base INR"
+                  value={simInput.base_price}
+                  onChange={(e) => setSimInput({ ...simInput, base_price: e.target.value })}
+                  className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white"
+                />
+                <input
+                  type="number"
+                  placeholder="Lead Days"
+                  value={simInput.lead_time_days}
+                  onChange={(e) => setSimInput({ ...simInput, lead_time_days: e.target.value })}
+                  className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white"
+                />
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  max="1"
+                  placeholder="Occupancy (0-1)"
+                  value={simInput.occupancy_ratio}
+                  onChange={(e) => setSimInput({ ...simInput, occupancy_ratio: e.target.value })}
+                  className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Prev Cancels"
+                  value={simInput.previous_cancellations}
+                  onChange={(e) => setSimInput({ ...simInput, previous_cancellations: e.target.value })}
+                  className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white"
+                />
+              </div>
+
+              {simResult && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                    <p className="text-white/50">Dynamic Pricing Forecast</p>
+                    {simResult.pricing ? (
+                      <p className="text-gold-300 font-semibold mt-1">
+                        {formatPrice(simResult.pricing.final_price)} ({simResult.pricing.multiplier}x · {simResult.pricing.reason_tag})
+                      </p>
+                    ) : (
+                      <p className="text-white/40 mt-1">ML service offline — base rate fallback active</p>
+                    )}
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/5 border border-white/10">
+                    <p className="text-white/50">Cancellation Risk Prediction</p>
+                    {simResult.risk ? (
+                      <p className={`font-semibold mt-1 ${
+                        simResult.risk.risk_tier === 'HIGH' ? 'text-red-400'
+                          : simResult.risk.risk_tier === 'MEDIUM' ? 'text-amber-300' : 'text-emerald-400'
+                      }`}>
+                        {simResult.risk.risk_score_pct}% ({simResult.risk.risk_tier} RISK)
+                      </p>
+                    ) : (
+                      <p className="text-white/40 mt-1">ML service offline — risk check degraded</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* All Bookings & Users Summary */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="glass-dark rounded-2xl p-6 space-y-3">
                 <h3 className="text-base font-bold text-white">All Bookings ({adminBookings.length})</h3>
                 <div className="max-h-64 overflow-y-auto space-y-2 text-xs">
                   {adminBookings.map((b) => (
-                    <div key={b.id} className="p-2.5 rounded-lg bg-white/5 flex justify-between items-center">
+                    <div key={b.id} className="p-2.5 rounded-lg bg-white/5 flex justify-between items-center gap-2">
                       <div>
                         <span className="text-white font-medium">{b.userId}</span> · {b.roomName}
-                        <p className="text-white/40">{b.bookingId} · {b.status}</p>
+                        <p className="text-white/40">
+                          {b.bookingId} · {b.status}
+                          {b.cancellationRiskTier && b.cancellationRiskTier !== 'UNAVAILABLE' && (
+                            <span className={`ml-2 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              b.cancellationRiskTier === 'HIGH' ? 'bg-red-500/20 text-red-300'
+                                : b.cancellationRiskTier === 'MEDIUM' ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-emerald-500/20 text-emerald-300'
+                            }`}>
+                              Risk: {b.cancellationRiskTier}{b.cancellationRiskScore != null ? ` (${b.cancellationRiskScore}%)` : ''}
+                            </span>
+                          )}
+                        </p>
                       </div>
                       <span className="text-gold-400 font-semibold">{formatPrice(b.totalPrice)}</span>
                     </div>

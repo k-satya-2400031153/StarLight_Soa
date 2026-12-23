@@ -232,12 +232,18 @@ export const bookingService = {
     );
   },
 
-  create: async (bookingData) => {
+  create: async (bookingData, idempotencyKey = null) => {
+    const idemKey = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID
+      ? `bk-${crypto.randomUUID()}`
+      : `bk-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
     return tryFetchOrFallback(
       async () => {
         const response = await fetch(`${API_BASE_URL}${ENDPOINTS.BOOKINGS_CREATE}`, {
           method: 'POST',
-          headers: getAuthHeaders(),
+          headers: {
+            ...getAuthHeaders(),
+            'Idempotency-Key': idemKey,
+          },
           body: JSON.stringify(bookingData),
         });
         const data = await response.json().catch(() => ({}));
@@ -353,5 +359,59 @@ export const adminService = {
     const data = await res.json();
     if (!res.ok) throw apiError(data.message || 'Failed to delete room');
     return data;
+  },
+  getDemandAnalytics: async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ADMIN_DEMAND}`, { headers: getAuthHeaders() });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+};
+
+/* =====================================================
+   POLYGLOT ML SERVICE (FastAPI + ONNX CPU via Gateway)
+   ===================================================== */
+export const mlService = {
+  predictPricing: async (payload) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ML_PRICING}`, {
+        method: 'POST',
+        headers: getPublicHeaders(),
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+  predictCancellationRisk: async (payload) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ML_CANCEL_RISK}`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+  analyzeReview: async (title, comment) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}${ENDPOINTS.ML_ANALYZE_REV}`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ title, comment }),
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
   },
 };

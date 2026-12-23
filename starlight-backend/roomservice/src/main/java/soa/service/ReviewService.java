@@ -1,13 +1,17 @@
 package soa.service;
 
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import soa.client.BookingServiceClient;
+import soa.client.ReviewMlClient;
 import soa.model.Room;
 import soa.model.RoomReview;
 import soa.repo.RoomRepository;
@@ -39,6 +43,9 @@ public class ReviewService {
     @Autowired(required = false)
     RoomCacheService roomCacheService;
 
+    @Autowired(required = false)
+    ReviewMlClient reviewMlClient;
+
     public List<RoomReview> getReviewsByRoom(Long roomId) {
         return reviewRepository.findByRoomIdOrderByCreatedAtDesc(roomId);
     }
@@ -65,8 +72,27 @@ public class ReviewService {
         room.setRating(Math.round(newAvg * 10.0) / 10.0);
         roomRepository.save(room);
         evictSearchCache();
+        triggerAsyncNlpEnrichment(saved);
 
         return saved;
+    }
+
+    private void triggerAsyncNlpEnrichment(RoomReview saved) {
+        if (reviewMlClient == null || saved.getId() == null) return;
+        final Long id = saved.getId();
+        final String title = saved.getTitle();
+        final String comment = saved.getComment();
+        final String cid = MDC.get("correlationId");
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    reviewMlClient.enrichReviewAsync(id, title, comment, cid);
+                }
+            });
+        } else {
+            reviewMlClient.enrichReviewAsync(id, title, comment, cid);
+        }
     }
 
     @Transactional

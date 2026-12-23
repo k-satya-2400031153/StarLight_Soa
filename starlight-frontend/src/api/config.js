@@ -35,6 +35,14 @@ export const ENDPOINTS = {
   ADMIN_BOOKINGS:  '/api/admin/bookings',
   ADMIN_ROOMS:     '/api/admin/rooms',
   ADMIN_STATUS:    '/api/admin/system-status',
+  ADMIN_DEMAND:    '/api/admin/analytics/demand',
+  ADMIN_AUDIT:     '/api/admin/audit',
+
+  // Polyglot ML Service (FastAPI + ONNX Runtime CPU via Gateway)
+  ML_HEALTH:       '/api/ml/health',
+  ML_PRICING:      '/api/ml/predict/pricing',
+  ML_CANCEL_RISK:  '/api/ml/predict/cancellation-risk',
+  ML_ANALYZE_REV:  '/api/ml/analyze/review',
 };
 
 export const getAuthToken = () => localStorage.getItem('starlight_token');

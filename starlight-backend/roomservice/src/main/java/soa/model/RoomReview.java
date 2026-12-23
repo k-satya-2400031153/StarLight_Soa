@@ -35,6 +35,15 @@ public class RoomReview {
     private boolean verifiedStay;
     private LocalDateTime createdAt;
 
+    // Async ONNX DistilBERT aspect enrichment fields (null until enriched or when ml-service is offline)
+    private Double cleanlinessScore;
+    private Double serviceScore;
+    private Double locationScore;
+    private Double valueScore;
+    private Boolean spamFlag;
+    private Double spamProbability;
+    private Boolean mlEnriched;
+
     public RoomReview() {}
 
     public RoomReview(Long roomId, String username, int rating, String title, String comment, boolean verifiedStay) {
@@ -76,4 +85,25 @@ public class RoomReview {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public Double getCleanlinessScore() { return cleanlinessScore; }
+    public void setCleanlinessScore(Double cleanlinessScore) { this.cleanlinessScore = cleanlinessScore; }
+
+    public Double getServiceScore() { return serviceScore; }
+    public void setServiceScore(Double serviceScore) { this.serviceScore = serviceScore; }
+
+    public Double getLocationScore() { return locationScore; }
+    public void setLocationScore(Double locationScore) { this.locationScore = locationScore; }
+
+    public Double getValueScore() { return valueScore; }
+    public void setValueScore(Double valueScore) { this.valueScore = valueScore; }
+
+    public Boolean getSpamFlag() { return spamFlag; }
+    public void setSpamFlag(Boolean spamFlag) { this.spamFlag = spamFlag; }
+
+    public Double getSpamProbability() { return spamProbability; }
+    public void setSpamProbability(Double spamProbability) { this.spamProbability = spamProbability; }
+
+    public Boolean getMlEnriched() { return mlEnriched; }
+    public void setMlEnriched(Boolean mlEnriched) { this.mlEnriched = mlEnriched; }
 }

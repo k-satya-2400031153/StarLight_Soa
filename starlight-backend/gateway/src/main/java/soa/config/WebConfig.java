@@ -36,7 +36,9 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/auth/**",
                         "/api/rooms/**",
                         "/api/reviews/room/**",
-                        "/api/bookings/promos"
+                        "/api/bookings/promos",
+                        "/api/ml/health",
+                        "/api/ml/predict/pricing"
                 );
     }
 
