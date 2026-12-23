@@ -69,28 +69,28 @@ docker compose up -d --build
 ## Locally Trained AI Models & Measured Benchmarks
 
 Models were trained locally on an **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM, CUDA FP16)** and exported to **CPU-only ONNX Runtime** (`ml-training/run_all.ps1`).  
-*Dataset provenance logged explicitly by `ml-training/data_loader.py`: **`[DATA_SOURCE: SYNTHETIC]`** (schema-matched 25,000 bookings + 4,000 multi-aspect reviews; run `ml-training/download_data.ps1` with Kaggle credentials and re-run `ml-training/run_all.ps1` to train on real Kaggle CSVs).*
+*Dataset provenance logged explicitly by `ml-training/data_loader.py`: **`[DATA_SOURCE: REAL]`** — **Hotel Booking Demand** (Antonio, Almeida & Nunes 2019: **119,390 raw → 117,161 cleaned rows**, 93,728 train / 23,433 test) and **TripAdvisor Hotel Reviews** (**20,491 real reviews** → 12,000 sampled real reviews + 1,200 labeled spam = 13,200 rows, 10,560 train / 2,640 val).*
 
 ### Model Quality Metrics (`ml-training/reports/metrics.json`)
 
-| Model | Architecture | Primary Metrics | ONNX Size | Parity Drift |
+| Model | Dataset (`[DATA_SOURCE: REAL]`) | Primary Metrics | ONNX Size | Parity Drift |
 | --- | --- | --- | ---: | ---: |
-| **Cancellation Risk Classifier** | LightGBM (`scale_pos_weight` balanced) | **ROC-AUC: `0.7501`** · F1: `0.5813` · Precision: `0.5512` · Recall: `0.6149` | 488.0 KB | `0.000000` |
-| **Dynamic Pricing Regressor** | LightGBM Regressor | **RMSE: `0.0256`** · MAE: `0.0202` · **R²: `0.9443`** | 487.8 KB | `0.000000` |
-| **Aspect Review Analyzer** | `distilbert-base-uncased` (FP16 AMP, **1,314 MB peak VRAM**) | **Aspect MAE: `0.2654`** · RMSE: `0.3247` · **Spam F1: `1.0000`** · Spam AUC: `1.0000` | 63.7 MB (INT8) / 253.3 MB (FP32) | `0.00000` (FP32) |
+| **Cancellation Risk Classifier** (LightGBM, `scale_pos_weight=1.67`) | 117,161 real bookings (37.5% cancel rate) | **ROC-AUC: `0.8118`** · **F1: `0.6668`** · Precision: `0.5928` · Recall: `0.7618` | 488.0 KB | `0.000000` |
+| **Dynamic Pricing Regressor** (LightGBM) | 117,161 real bookings (ADR multiplier) | **RMSE: `0.1868`** · MAE: `0.1461` · **R²: `0.5214`** | 487.8 KB | `0.000000` |
+| **Aspect Review Analyzer** (`distilbert-base-uncased`, FP16 AMP, **1,316 MB peak VRAM**) | 13,200 real TripAdvisor + spam reviews | **Aspect MAE: `0.4600`** · RMSE: `0.6332` · **Spam F1: `1.0000`** · Spam AUC: `1.0000` | 63.7 MB (INT8) / 253.3 MB (FP32) | `0.00000` (FP32) / `0.0907` (INT8) |
 
 ### Measured Inference Latency (`ml-training/reports/benchmarks.md`, AMD 16-core CPU & RTX 4050)
 
 | Task | Runtime | p50 (ms) | p95 (ms) | Throughput (req/s) | Artifact Size | Memory / VRAM |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| Aspect Review NLP | PyTorch FP32 (CPU) | 59.59 | 60.94 | 16.8 | 253.2 MB | 1249 MB RAM |
-| Aspect Review NLP | PyTorch FP16 (RTX 4050 GPU) | 10.14 | 11.73 | 98.9 | 253.2 MB | 356 MB VRAM |
-| Aspect Review NLP | ONNX Runtime FP32 (CPU) | 48.06 | 49.12 | 21.0 | 253.3 MB | 1936 MB RAM |
-| Aspect Review NLP | **ONNX Runtime INT8 (CPU)** | **30.60** | **31.91** | **32.8** | **63.7 MB (-74.9%)** | 2020 MB RAM |
-| Dynamic Pricing | LightGBM Native (CPU) | 0.067 | 0.098 | 14,224 | 650.7 KB | — |
-| Dynamic Pricing | **ONNX Runtime (CPU)** | **0.028** | **0.040** | **26,245** | **487.8 KB** | — |
-| Cancellation Risk | LightGBM Native (CPU) | 0.068 | 0.122 | 12,179 | 735.6 KB | — |
-| Cancellation Risk | **ONNX Runtime (CPU)** | **0.040** | **0.056** | **23,853** | **488.0 KB** | — |
+| Aspect Review NLP | PyTorch FP32 (CPU) | 53.34 | 67.92 | 18.5 | 253.2 MB | 1262 MB RAM |
+| Aspect Review NLP | PyTorch FP16 (RTX 4050 GPU) | 8.89 | 11.31 | 109.3 | 253.2 MB | 356 MB VRAM |
+| Aspect Review NLP | ONNX Runtime FP32 (CPU) | 37.27 | 38.83 | 26.8 | 253.3 MB | 1949 MB RAM |
+| Aspect Review NLP | **ONNX Runtime INT8 (CPU)** | **23.33** | **52.97** | **35.3** | **63.7 MB (-74.9%)** | 2033 MB RAM |
+| Dynamic Pricing | LightGBM Native (CPU) | 0.070 | 0.866 | 6,034 | 643.7 KB | — |
+| Dynamic Pricing | **ONNX Runtime (CPU)** | **0.027** | **0.053** | **29,347** | **487.8 KB** | — |
+| Cancellation Risk | LightGBM Native (CPU) | 0.068 | 0.258 | 1,480 | 743.4 KB | — |
+| Cancellation Risk | **ONNX Runtime (CPU)** | **0.038** | **0.062** | **25,509** | **488.0 KB** | — |
 
 ---
 
@@ -122,7 +122,7 @@ Models were trained locally on an **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRA
 - **Optimistic Locking (`@Version` + `REQUIRES_NEW`) vs Pessimistic Locking (`SELECT FOR UPDATE`):** Optimistic locking avoids holding database row locks across network/application hops and prevents deadlocks under normal mixed workloads; a dedicated `RoomInventoryTxHelper` guarantees every retry reads fresh committed state. Under extreme single-SKU hot-spot traffic (thousands of req/s on one room), a Redis Lua pre-decrement gate can be layered in front.
 - **Cache-Aside + TTL Jitter + O(1) Versioned Eviction vs `KEYS *` / Write-Through:** Multi-filter room searches create combinatorial cache keys. Incrementing a single namespace integer (`rooms:cache:ver`) invalidates every stale query in O(1) without blocking Redis's single event loop, while randomized `60s + 0..20s` TTL prevents thundering-herd expirations.
 - **Redis Streams vs RabbitMQ / Kafka:** Reuses the Redis instance already deployed for caching, rate limiting, and idempotency—delivering consumer groups, acknowledgments, and replay without extra broker RAM. Consumer deduplication via unique `eventId` handles at-least-once delivery safely.
-- **CPU ONNX Runtime INT8 vs GPU PyTorch in Production:** Training runs on the local RTX 4050 GPU with FP16 AMP (1.31 GB VRAM), while serving runs on CPU-only `onnxruntime` + Rust `tokenizers`—cutting image size by >3 GB, shrinking DistilBERT by 74.9%, achieving 1.95x faster CPU inference (`30.6 ms` p50), and eliminating GPU cloud hosting costs.
+- **CPU ONNX Runtime INT8 vs GPU PyTorch in Production:** Training runs on the local RTX 4050 GPU with FP16 AMP (1.32 GB VRAM), while serving runs on CPU-only `onnxruntime` + Rust `tokenizers`—cutting image size by >3 GB, shrinking DistilBERT by 74.9%, achieving **2.29x faster CPU inference (`23.33 ms` p50)**, and eliminating GPU cloud hosting costs.
 
 ---
 
