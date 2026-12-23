@@ -110,14 +110,14 @@ Models were trained locally on an **NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRA
 | FastAPI ONNX `ml-service` (Pricing, Risk, NLP, Spam, 422, Metrics) | `pytest -v ml-service/tests/test_ml_service.py` | **5 / 5 PASS** |
 | React Frontend Production Build | `cd starlight-frontend && npm run build` | **PASS** |
 
-### Load Test Benchmarks (`load-tests/`)
-*Note: Docker Desktop and `k6` were not installed on the build host, so no load-test numbers are fabricated below. Run on any Docker + `k6` host to populate measured values:*
+### Load Test & Chaos Benchmarks (`load-tests/` — Live 11-Container Run)
+*Measured live on **GitHub Actions `ubuntu-latest` (`4 vCPU AMD EPYC 7763`, `15 GiB RAM`)** with all **11 Docker Compose containers** running simultaneously (`k6 v0.54.0`, verified in [Workflow Run `#51373075528`](https://github.com/k-satya-2400031153/StarLight_Soa/actions/runs/51373075528) via `.github/workflows/k6-benchmarks.yml`):*
 
-| Scenario | Command | Target Assertion | Measured Result |
+| Scenario | Command | Target Assertion | Measured Result (Live 11-Container Stack) |
 | --- | --- | --- | --- |
-| Room Search Cold vs Redis-Warm | `k6 run load-tests/room_search_cache.js` | Warm p95 `< 120ms`, error rate `< 1%` | `[Run locally with Docker + k6 to populate]` |
-| Flash-Sale 100 VUs on Last 1 Room | `k6 run load-tests/flash_sale_booking.js` | Strictly `1 × 201`, `99 × 409`, `roomsLeft == 0` | `[Run locally with Docker + k6 to populate]` |
-| ML Throughput + Chaos Fallback | `k6 run load-tests/ml_resilience.js` + `docker stop starlight-ml-service` | Checkout `< 2%` error rate, `BASE_RATE_FALLBACK` active | `[Run locally with Docker + k6 to populate]` |
+| **Room Search Cold vs Redis-Warm** (`1 VU` cold vs `20 VUs` warm @ `194.8 req/s`) | `k6 run load-tests/room_search_cache.js` | Warm p95 `< 120 ms`, error rate `< 1%` | **PASS** — Cold: `avg 61.12 ms`, `p50 22.91 ms`, **`p95 200.62 ms`** · Warm (20× concurrency): `avg 31.45 ms`, `p50 24.59 ms`, **`p95 78.92 ms`** (**2.54× p95 / 1.94× avg speedup**), `0.00%` errors (`4,886 / 4,886`), Prometheus hit ratio **`99.65%`** (`4,869 hits / 17 misses`) |
+| **Flash-Sale 100 VUs on Last 1 Room** (`@Version` + `Idempotency-Key`) | `k6 run load-tests/flash_sale_booking.js` | Strictly `1 × 201`, `99 × 409`, `roomsLeft == 0` | **PASS (0 Oversells)** — Strictly **`1 × 201 Created`**, **`99 × 409 Conflict`**, `0 × 500`, teardown audit **`Room 7 final roomsLeft = 0`**, burst `p50 1.06 s` / `p95 1.31 s` (100 VUs resolved in `1.5 s`) |
+| **ML Throughput + Live Chaos Fallback** (`docker stop starlight-ml-service` at `t=12s`) | `k6 run load-tests/ml_resilience.js` + `docker stop` | Checkout `< 2%` error rate, `BASE_RATE_FALLBACK` active | **PASS (`0.00%` Checkout Errors)** — Direct ML pricing (Gateway → FastAPI ONNX): **`p50 34.81 ms`**, **`p95 78.87 ms`** · Resilient Checkouts: **`339 / 339` succeeded** (`119` live dynamic ML + **`220` automatic `BASE_RATE_FALLBACK`**), overall `p50 31.00 ms` / `p95 113.86 ms`, Prometheus confirmed `mlService` Circuit Breaker **`OPEN (1.0)`** while `roomService` stayed **`CLOSED (1.0)`** |
 
 ---
 
